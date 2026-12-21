@@ -47,9 +47,14 @@ def composite(F, univ, rows, use: dict):
     return s.where(univ.loc[rows])
 
 
-def simulate(O, C, H, lim, score, rebal_i, N, buffer, bc, start_i, expo=None):
+def simulate(O, C, H, lim, score, rebal_i, N, buffer, bc, start_i, expo=None,
+             shock_p=0.0, shock_loss=0.4, seed=0, record=None):
     """组合模拟。score：调仓日 × 股票 的综合分（DataFrame，行=调仓信号日）。
-    expo：每个调仓信号日的目标仓位比例（0~1），None 表示满仓。"""
+    expo：每个调仓信号日的目标仓位比例（0~1），None 表示满仓。
+    shock_p：压力测试，每只持仓每年遭遇一次 −shock_loss 暴跌的概率（模拟被 ST / 退市）。
+    record：传入 dict 时，记录每个调仓执行日的持仓列号。"""
+    rng = np.random.default_rng(seed)
+    p_day = 1 - (1 - shock_p) ** (1 / 244) if shock_p else 0.0
     slip, comm, stamp = bc["slippage"], bc["commission"], bc["stamp_tax"]
     n, m = C.shape
     cash, hold = 1.0, {}                 # hold: j -> 股数（以净值为单位的"份"）
@@ -101,6 +106,12 @@ def simulate(O, C, H, lim, score, rebal_i, N, buffer, bc, start_i, expo=None):
                     cash -= amt * (1 + comm)
                     turnover += amt / eq
                     slots -= 1
+            if record is not None:
+                record[d] = list(hold)
+        if p_day:
+            for j in list(hold):
+                if rng.random() < p_day:
+                    hold[j] *= (1 - shock_loss)
         for j in hold:
             if np.isfinite(C[d, j]):
                 last[j] = C[d, j]
