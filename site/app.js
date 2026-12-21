@@ -10,6 +10,7 @@
 
   let D = null;          // latest.json
   let BT = null;         // backtest.json
+  let EX = null;         // experiments.json
   let S = [];            // 全部股票（对象）
   const byCode = new Map();
 
@@ -81,7 +82,12 @@
     flow: { k: "flow", t: "主力净流入(万)", tip: "东方财富估算，仅参考", f: (r) => (isNum(r.flow) ? r.flow.toFixed(0) : "-"), cls: (r) => updn(r.flow) },
     score: { k: "score", t: "总分", f: (r) => `<b>${r.score}</b>` },
     stop: { k: "stop", t: "止损价", tip: "现价 - 2×ATR", f: (r) => num(r.price - D.atr_mult * r.atr), sv: (r) => r.price - D.atr_mult * r.atr },
-    sig: { k: "sig", t: "信号", f: (r) => (r.buy ? '<span class="tag up">买入</span>' : r.watch ? '<span class="tag">观察</span>' : ""), sv: (r) => (r.buy ? 2 : r.watch ? 1 : 0) },
+    rsr: { k: "rs_rank", t: "强度排名", tip: "过去120日涨幅的全市场百分位", f: (r) => pct(r.rs_rank, 0, false) },
+    loss: { k: "loss_streak", t: "连亏季数", tip: "单季扣非净利润连续为负的季数", f: (r) => (isNum(r.loss_streak) ? (r.loss_streak >= 5 ? `<span class="warn">⚠ ${r.loss_streak}</span>` : r.loss_streak) : "-") },
+    dedt: { k: "last_dedt", t: "单季扣非(亿)", tip: "最新已公布季度", f: (r) => num(r.last_dedt), cls: (r) => updn(r.last_dedt) },
+    fmv: { k: "float_mv", t: "流通市值(亿)", f: (r) => num(r.float_mv, 0) },
+    excl: { k: "excl", t: "风险", left: true, tip: "基本面排雷：连续亏损、商誉高、市值小、将解禁、高质押", f: (r) => (r.excl ? `<span class="warn">⚠ ${esc(r.excl)}</span>` : "") },
+    sig: { k: "sig", t: "信号", f: (r) => (r.buy ? '<span class="tag up">买入</span>' : r.watch ? '<span class="tag">观察</span>' : r.turn ? '<span class="tag">扭亏</span>' : ""), sv: (r) => (r.buy ? 3 : r.watch ? 2 : r.turn ? 1 : 0) },
   };
 
   // ---------------------------------------------------------------- 加载
@@ -93,6 +99,7 @@
       return;
     }
     try { BT = await (await fetch("data/backtest.json", { cache: "no-cache" })).json(); } catch (e) { BT = null; }
+    try { EX = await (await fetch("data/experiments.json", { cache: "no-cache" })).json(); } catch (e) { EX = null; }
     S = D.rows.map((r) => Object.fromEntries(D.cols.map((c, i) => [c, r[i]])));
     S.forEach((s) => byCode.set(s.code, s));
     renderHeader();
@@ -117,20 +124,38 @@
     const filt = S.filter((s) => s.filt).length;
     const trend = S.filter((s) => s.filt && s.trend).length;
     $("#tiles").innerHTML = [
-      ["买入信号", buy.length], ["观察名单", watch.length], ["周线向上（已过滤）", trend], ["通过基础过滤", filt],
+      ["买入信号", buy.length], ["观察名单", watch.length], ["扭亏股", (D.turns || []).length], ["周线向上（已过滤）", trend], ["通过过滤", filt],
     ].map(([l, v]) => `<div class="tile"><div class="v">${v}</div><div class="l">${l}</div></div>`).join("");
     table($("#buy-table"), [C.code, C.name, C.ind, C.price, C.chg, C.rsi5, C.div, C.vr, C.dist, C.indr, C.rs,
       C.margin, C.flow, C.score, C.stop], buy, { sortKey: "score", empty: "今天没有买入信号" });
     table($("#watch-table"), [C.code, C.name, C.ind, C.price, C.chg, C.rsi, C.rsi5, C.div, C.macd, C.dist, C.ret20,
       C.rs, C.score], watch, { sortKey: "score", empty: "观察名单为空" });
+    const setupTxt = { rsi: `近5日 RSI&lt;${D.cfg.oversold} 或底背离`, pullback: "回踩20/60日均线且缩量",
+      either: `近5日 RSI&lt;${D.cfg.oversold}、底背离或回踩均线缩量` }[D.setup || "rsi"];
+    const fc = D.fund_cfg || {};
+    const ex = [fc.loss_filter && `连续${fc.loss_quarters}季扣非亏损`, fc.goodwill_filter && "1–4月商誉/净资产过高",
+      fc.mcap_filter && `流通市值&lt;${(fc.min_float_mv / 1e8).toFixed(0)}亿`, fc.unlock_filter && "30天内大额解禁",
+      fc.pledge_filter && `大股东质押&gt;${(fc.pledge_max * 100).toFixed(0)}%`].filter(Boolean);
+    $("#buy-hint").innerHTML = `周线向上 + ${setupTxt} + 今天 MACD 金叉 + 放量` +
+      (D.rs_rank_min > 0 ? ` + 120日强度前 ${((1 - D.rs_rank_min) * 100).toFixed(0)}%` : "") +
+      (ex.length ? `；已排除：${ex.join("、")}` : "") + "。点一行看K线。";
+    const turns = (D.turns || []).map((t) => ({ ...(byCode.get(t.code) || {}), ...t }));
+    table($("#turn-table"), [C.code, C.name, C.ind, C.price, C.chg,
+      { k: "src", t: "来源", left: true },
+      { k: "period", t: "扭亏季度", f: (r) => r.period || "-" },
+      { k: "dedt", t: "单季扣非(亿)", f: (r) => num(r.dedt), cls: (r) => updn(r.dedt) },
+      { k: "prior", t: "此前连亏季数", f: (r) => r.prior ?? "-" },
+      { k: "rev_yoy", t: "营收同比", f: (r) => pct(r.rev_yoy, 1), cls: (r) => updn(r.rev_yoy) },
+      { k: "fc", t: "预告净利润(亿)", f: (r) => (r.fc_low != null ? `${num(r.fc_low)}~${num(r.fc_high)}（${r.fc_period}）` : "-"), sv: (r) => r.fc_low },
+      C.trend, C.rsi, C.macd, C.rsr, C.excl], turns, { sortKey: "dedt", empty: "当前没有扭亏股" });
     const notes = [...(D.notes || [])];
     if (D.margin_label && D.margin_label !== "-") notes.push("融资余额对比：" + D.margin_label);
     $("#notes").innerHTML = notes.map((n) => "· " + esc(n)).join("<br>");
   }
 
   // ---------------------------------------------------------------- 全市场
-  const AC = [C.code, C.name, C.ind, C.price, C.chg, C.amt, C.rsi, C.wrsi, C.macd, C.trend, C.dist, C.vr, C.ret20,
-    C.indr, C.score, C.sig];
+  const AC = [C.code, C.name, C.ind, C.price, C.chg, C.amt, C.fmv, C.rsi, C.wrsi, C.macd, C.trend, C.dist, C.vr,
+    C.ret20, C.rsr, C.indr, C.dedt, C.loss, C.excl, C.score, C.sig];
   let page = 0;
   const SIZE = 50;
   function initAll() {
@@ -159,6 +184,7 @@
       (!ind || s.industry === ind) &&
       (!ck("#f-filt") || s.filt) && (!ck("#f-trend") || s.trend) && (!ck("#f-os") || (isNum(s.rsi5) && s.rsi5 < D.cfg.oversold)) &&
       (!ck("#f-div") || s.div) && (!ck("#f-gold") || s.macd === "金叉") && (!ck("#f-rs") || s.rs) &&
+      (!ck("#f-safe") || !s.excl) && (!ck("#f-turn") || s.turn) &&
       (isNaN(rmin) || (isNum(s.rsi) && s.rsi >= rmin)) && (isNaN(rmax) || (isNum(s.rsi) && s.rsi <= rmax)) &&
       (isNaN(amt) || (isNum(s.amt20) && s.amt20 >= amt)));
   }
@@ -299,7 +325,11 @@
       ["周RSI", num(s.wrsi, 0)], ["MACD", s.macd], ["周线趋势", s.trend ? "向上" : "否"],
       ["距20周线", pct(s.ma_dist, 1)], ["20周均线", num(s.ma_w)], ["ATR(14)", num(s.atr)],
       ["止损参考", num(s.price - D.atr_mult * s.atr)], ["20日涨幅", pct(s.ret20, 1)], ["量比", num(s.vol_ratio)],
-      ["总分", s.score],
+      ["总分", s.score], ["强度排名", pct(s.rs_rank, 0, false)], ["流通市值", isNum(s.float_mv) ? num(s.float_mv, 0) + "亿" : "-"],
+      ["单季扣非", isNum(s.last_dedt) ? num(s.last_dedt) + "亿" : "-"], ["连亏季数", s.loss_streak ?? "-"],
+      ["商誉/净资产", pct(s.gw_ratio, 0, false)], ["大股东质押", pct(s.pledge, 0, false)],
+      ["30天解禁", pct(s.unlock30, 1, false)], ["股东户数变化", pct(s.holders_chg, 1)],
+      ["风险", s.excl ? `<span class="warn">⚠ ${esc(s.excl)}</span>` : "无"],
     ] : [];
     $("#d-kv").innerHTML = kv.map(([k, v]) => `<div><span>${k}</span>${v}</div>`).join("");
     dCharts.forEach((c) => c.remove());
@@ -413,6 +443,7 @@
       if (isNum(s.wrsi) && s.wrsi >= D.cfg.weekly_rsi_overbought) a.push(`周RSI ${num(s.wrsi, 0)} 超买`);
       if (isNum(s.rsi) && s.rsi >= 70) a.push(`日RSI ${num(s.rsi, 0)} 超买（提示）`);
       if (isNum(s.price) && isNum(s.ma_w) && s.price < s.ma_w) a.push("跌破20周均线");
+      if (s.excl) a.push("基本面风险：" + s.excl);
       if (isNum(r.held) && isNum(h.cost) && isNum(s.atr) && r.held >= D.cfg.time_stop_days &&
           s.price - h.cost < D.cfg.time_stop_atr * s.atr) a.push(`持有${r.held}天涨幅不足1×ATR（时间止损）`);
       r.alerts = a;
@@ -506,6 +537,27 @@
     table($("#bt-score"), gc, BT.by_score);
     table($("#bt-mkt"), gc, BT.by_market);
     table($("#bt-reason"), gc, BT.by_reason);
+    renderExp();
+  }
+  function renderExp() {
+    if (!EX) { $("#exp-hint").textContent = "还没有实验结果。"; return; }
+    $("#exp-hint").textContent = `训练期 ${EX.train[0]}~${EX.train[1]}，验证期 ${EX.valid[0]}~${EX.valid[1]}。` +
+      "每条条件单独加在原规则上；两段的平均每笔收益都更高、且合计 ≥200 笔才算通过。组合B = 只在大盘强势时开仓。";
+    const ec = [
+      { k: "name", t: "方案", left: true },
+      { k: "tn", t: "训练笔数", f: (r) => r.r.train.n, sv: (r) => r.r.train.n },
+      { k: "ta", t: "训练平均每笔", f: (r) => pct(r.r.train.avg), cls: (r) => updn(r.r.train.avg), sv: (r) => r.r.train.avg },
+      { k: "tb", t: "训练组合B年化", f: (r) => pct(r.r.train.cagr_B), sv: (r) => r.r.train.cagr_B },
+      { k: "vn", t: "验证笔数", f: (r) => r.r.valid.n, sv: (r) => r.r.valid.n },
+      { k: "va", t: "验证平均每笔", f: (r) => pct(r.r.valid.avg), cls: (r) => updn(r.r.valid.avg), sv: (r) => r.r.valid.avg },
+      { k: "vb", t: "验证组合B年化", f: (r) => pct(r.r.valid.cagr_B), sv: (r) => r.r.valid.cagr_B },
+      { k: "why", t: "结论", left: true, f: (r) => { const ok = r.pass ?? r.keep; return (ok == null ? "" : ok ? "✓ " : "✗ ") + esc(r.why || ""); } },
+    ];
+    table($("#exp-single"), ec, [{ name: "基准（原规则）", r: EX.base, why: "对照组", pass: null }]
+      .concat(EX.single.map((x) => ({ ...x, name: `${x.group}：${x.name}` }))));
+    table($("#exp-steps"), ec, EX.steps.map((x) => ({ ...x, name: "+ " + x.name })), { empty: "没有条件通过单条测试" });
+    const fin = Object.entries(EX.final || {});
+    $("#exp-final").innerHTML = "最终采用：" + (fin.length ? fin.map(([k, v]) => `<code>${esc(k)}: ${esc(v)}</code>`).join("，") : "无（保持原规则）");
   }
 
   // ---------------------------------------------------------------- 标签页

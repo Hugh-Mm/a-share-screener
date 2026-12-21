@@ -74,6 +74,7 @@ td.empty { text-align: center; color: var(--text-secondary); cursor: default; pa
 .up { color: var(--up); }
 .down { color: var(--down); }
 .muted { color: var(--text-secondary); }
+.warn { color: var(--text-primary); background: var(--accent-bg); border-radius: 4px; padding: 0 4px; white-space: nowrap; }
 .tag { display: inline-block; padding: 0 6px; border-radius: 4px; border: 1px solid var(--border); font-size: 12px; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 8px 0; }
 .filters label { display: inline-flex; gap: 4px; align-items: center; }

@@ -1,0 +1,41 @@
+name: 每周更新基本面
+
+on:
+  schedule:
+    - cron: "17 1 * * 6"     # 北京时间周六 09:17
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: screener
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: 下载基本面（同花顺 / 新浪）
+        run: python scripts/fetch_fundamentals.py --workers 20
+      - name: 提交
+        run: |
+          git config user.name "screener-bot"
+          git config user.email "screener-bot@users.noreply.github.com"
+          git add data/fundamentals
+          git diff --cached --quiet && exit 0
+          git commit -m "基本面 $(TZ=Asia/Shanghai date '+%Y-%m-%d')"
+          for i in 1 2 3 4; do
+            git pull --rebase origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}" && exit 0
+            sleep $((i * 5))
+          done
+          exit 1

@@ -9,6 +9,10 @@ on:
       end:
         description: "结束日期（留空到最新）"
         required: false
+      experiments:
+        description: "同时跑逐条条件测试（约 5 分钟）"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -36,11 +40,12 @@ jobs:
           [ -n "${{ inputs.start }}" ] && ARGS="$ARGS --start ${{ inputs.start }}"
           [ -n "${{ inputs.end }}" ] && ARGS="$ARGS --end ${{ inputs.end }}"
           python scripts/backtest.py $ARGS
+          if [ "${{ inputs.experiments }}" = "true" ]; then python scripts/experiments.py; fi
       - name: 提交结果
         run: |
           git config user.name "screener-bot"
           git config user.email "screener-bot@users.noreply.github.com"
-          git add reports/backtest*
+          git add reports/backtest* reports/experiments*
           git diff --cached --quiet && exit 0
           git commit -m "回测 $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M')"
           git pull --rebase origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}"

@@ -30,6 +30,13 @@ def market_state(idx_close: pd.Series, ma_n: int = 20) -> pd.DataFrame:
     return pd.DataFrame({"close": idx_close, "ma_w": ma["idx"], "ok": idx_close > ma["idx"]})
 
 
+def rs_rank(close: pd.DataFrame, days: int = 120) -> pd.DataFrame:
+    """全市场相对强度：过去 days 天涨幅的横截面百分位（0~1）。"""
+    cf = close.ffill()
+    ret = cf / cf.shift(days) - 1
+    return ret.where(close.notna()).rank(axis=1, pct=True)
+
+
 def industry_rank(ret20: pd.DataFrame, industry: pd.Series) -> pd.DataFrame:
     """每天各行业 20 日涨幅中位数的百分位排名，映射回个股（0~1，越大越强）。"""
     ind_map = industry.reindex(ret20.columns)
@@ -44,7 +51,9 @@ def industry_rank(ret20: pd.DataFrame, industry: pd.Series) -> pd.DataFrame:
 
 
 def compute(w: dict[str, pd.DataFrame], *, names: pd.Series, factor: pd.Series,
-            idx_close: pd.Series, cfg: dict, ind_rank: pd.DataFrame | None = None) -> dict:
+            idx_close: pd.Series, cfg: dict, ind_rank: pd.DataFrame | None = None,
+            rs_rank: pd.DataFrame | None = None, fund: dict | None = None) -> dict:
+    """fund：fundpanel.build() 的结果（可选）；rs_rank：全市场相对强度百分位（可选）。"""
     c, h, l, v = w["close"], w["high"], w["low"], w["volume"]
     codes = c.columns
     dc, wc, fc, xc = cfg["daily"], cfg["weekly"], cfg["filters"], cfg["exit"]
@@ -71,6 +80,27 @@ def compute(w: dict[str, pd.DataFrame], *, names: pd.Series, factor: pd.Series,
         filt = filt & ~is_st.values          # 按列广播：ST 股整列为 False
     if fc.get("skip_limit_up", True):
         filt &= ~limit_up
+    base_filt = filt.copy()                 # 基础过滤（不含基本面），扭亏名单用
+
+    # ---- 基本面排雷
+    fcfg = cfg.get("fundamental", {})
+    fund = fund or {}
+
+    def fz(k):
+        x = fund.get(k)
+        return x.reindex(index=c.index, columns=codes).fillna(False).astype(bool) if x is not None else None
+    for flag, key in [("loss_filter", "loss"), ("goodwill_filter", "goodwill_bad"),
+                      ("mcap_filter", "small_cap"), ("unlock_filter", "unlock_bad")]:
+        x = fz(key)
+        if fcfg.get(flag) and x is not None:
+            filt &= ~x
+
+    # ---- 相对强度
+    sc = cfg.get("strength", {})
+    if rs_rank is not None:
+        rs_rank = rs_rank.reindex(index=c.index, columns=codes)
+        if sc.get("rs_rank_min", 0) > 0:
+            filt &= rs_rank >= sc["rs_rank_min"]
 
     # ---- 周线趋势
     trend = (c > ma_w) & (ma_w > ma_w_prev)
@@ -78,7 +108,19 @@ def compute(w: dict[str, pd.DataFrame], *, names: pd.Series, factor: pd.Series,
     # ---- 日线买点
     oversold = r.rolling(dc["lookback"], min_periods=1).min() < dc["oversold"]
     div_recent = div.astype(float).rolling(dc["lookback"], min_periods=1).max() > 0
-    setup = oversold | div_recent
+    rsi_setup = oversold | div_recent
+    # 回踩均线 + 缩量
+    touch = None
+    for n in dc.get("pullback_ma", [20, 60]):
+        ma = c.rolling(n, min_periods=n).mean()
+        t = (l / ma).rolling(dc["lookback"], min_periods=1).min() <= 1 + dc.get("pullback_tol", 0.01)
+        touch = t if touch is None else (touch | t)
+    ma60 = c.rolling(60, min_periods=60).mean()
+    shrink = (v.rolling(5, min_periods=3).mean() / v.rolling(20, min_periods=10).mean()).shift(1) \
+        < dc.get("shrink_ratio", 0.8)
+    pullback = touch & shrink & (c > ma60 * 0.98)
+    mode = dc.get("setup", "rsi")
+    setup = rsi_setup if mode == "rsi" else pullback if mode == "pullback" else (rsi_setup | pullback)
     vol_ma = v.rolling(dc["vol_ma"], min_periods=3).mean().shift(1)
     vol_ok = v > vol_ma * dc["vol_ratio"]
     trigger = golden & vol_ok
@@ -98,7 +140,10 @@ def compute(w: dict[str, pd.DataFrame], *, names: pd.Series, factor: pd.Series,
     ind_strong = ind_rank >= cfg["score"]["industry_top_pct"]
     score = rs_ok.astype(int) + ind_strong.astype(int) + div_recent.astype(int)
 
-    return dict(rsi=r, wrsi=wrsi, dif=dif, dea=dea, golden=golden, death=death, atr=atr,
+    turnaround = fz("turnaround")
+    turn_list = (base_filt & turnaround) if turnaround is not None else None
+
+    return dict(pullback=pullback, rs_rank=rs_rank, turnaround=turn_list, base_filt=base_filt, rsi=r, wrsi=wrsi, dif=dif, dea=dea, golden=golden, death=death, atr=atr,
                 ma_w=ma_w, ma_w_prev=ma_w_prev, trend=trend, oversold=oversold, div=div_recent,
                 setup=setup, vol_ok=vol_ok, vol_ma=vol_ma, trigger=trigger, filt=filt, limit_up=limit_up,
                 buy=buy, watch=watch, ret20=ret20, rs_ok=rs_ok, ind_rank=ind_rank,

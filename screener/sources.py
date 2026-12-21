@@ -24,7 +24,7 @@ _session.headers.update(UA)
 _lock = threading.Lock()
 _next_slot: dict[str, float] = {}
 # 每个域名两次请求的最小间隔（秒）。腾讯K线接口请求太快会被防火墙拦截（返回 501），所以限速。
-RATE = {"web.ifzq.gtimg.cn": 0.2, "qt.gtimg.cn": 0.1, "d.10jqka.com.cn": 0.12}
+RATE = {"web.ifzq.gtimg.cn": 0.2, "qt.gtimg.cn": 0.1, "d.10jqka.com.cn": 0.12, "basic.10jqka.com.cn": 0.08}
 WAF_WAIT = 90  # 被拦截后等待秒数
 
 
@@ -137,7 +137,7 @@ def quotes(codes: list[str], batch: int = 60) -> pd.DataFrame:
     """腾讯实时行情。返回原始（不复权）价格。
 
     列：code, name, price, prev_close, open, high, low, volume(手), amount(元),
-        ts(行情时间), limit_up, limit_down
+        ts(行情时间), limit_up, limit_down, float_mv(流通市值，元), float_shares(流通股本，股)
     """
     def one(chunk: list[str]) -> list[dict]:
         r = _get("https://qt.gtimg.cn/q=" + ",".join(chunk))
@@ -161,6 +161,7 @@ def quotes(codes: list[str], batch: int = 60) -> pd.DataFrame:
                 "code": code, "name": f[1], "price": num(3), "prev_close": num(4), "open": num(5),
                 "high": num(33), "low": num(34), "volume": num(36), "amount": num(37) * 1e4,
                 "ts": f[30], "limit_up": num(47), "limit_down": num(48),
+                "float_mv": num(44) * 1e8, "float_shares": num(72) if len(f) > 72 else float("nan"),
             })
         return rows
 

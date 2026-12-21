@@ -18,6 +18,7 @@
 
   <nav class="tabs" role="tablist">
     <button role="tab" data-tab="signals" class="on">选股信号</button>
+    <button role="tab" data-tab="turn">扭亏股</button>
     <button role="tab" data-tab="all">全市场</button>
     <button role="tab" data-tab="hold">持仓</button>
     <button role="tab" data-tab="market">大盘与行业</button>
@@ -30,12 +31,21 @@
       <div class="tiles" id="tiles"></div>
       <div class="note" id="intraday-note" hidden>盘中数据：今天的K线还没走完，信号到收盘可能变化。</div>
       <h2>买入信号</h2>
-      <p class="hint">周线向上（收盘在20周均线上方且均线向上）+ 近5日 RSI&lt;30 或底背离 + 今天 MACD 金叉 + 放量。点一行看K线。</p>
+      <p class="hint" id="buy-hint">周线向上（收盘在20周均线上方且均线向上）+ 近5日 RSI&lt;30 或底背离 + 今天 MACD 金叉 + 放量。点一行看K线。</p>
       <div class="tbl-wrap"><table id="buy-table"></table></div>
       <h2>观察名单</h2>
       <p class="hint">满足周线趋势和超卖/背离，还在等金叉。</p>
       <div class="tbl-wrap"><table id="watch-table"></table></div>
       <div class="notes" id="notes"></div>
+    </section>
+
+    <!-- 扭亏股 -->
+    <section id="tab-turn" class="tab">
+      <h2>扭亏名单</h2>
+      <p class="hint">财报：最新单季扣非净利润转正，此前连续 ≥2 季亏损，同比改善且营收同比增长（报告期截止日后 90 天内）。
+        预告：近 90 天业绩预告净利润下限转正、去年同期亏损。只列名单，不代表买入信号；已通过基础过滤（非ST、成交额等）。
+        注意：一次性收入（如授权费、资产处置计入营收）也可能造成"扭亏"，请结合公告判断。</p>
+      <div class="tbl-wrap"><table id="turn-table"></table></div>
     </section>
 
     <!-- 全市场 -->
@@ -49,6 +59,8 @@
         <label><input type="checkbox" id="f-div"> 底背离</label>
         <label><input type="checkbox" id="f-gold"> 今日金叉</label>
         <label><input type="checkbox" id="f-rs"> 跑赢大盘</label>
+        <label><input type="checkbox" id="f-safe"> 无基本面风险</label>
+        <label><input type="checkbox" id="f-turn"> 扭亏股</label>
         <span class="range">RSI <input id="f-rmin" type="number" min="0" max="100" placeholder="最小">–<input id="f-rmax" type="number" min="0" max="100" placeholder="最大"></span>
         <span class="range">成交额≥<input id="f-amt" type="number" min="0" step="0.5" placeholder="亿">亿</span>
         <button id="f-reset" class="ghost">重置</button>
@@ -93,6 +105,12 @@
       <div class="legend" id="bt-legend"></div>
       <div class="chart" id="bt-chart"></div>
       <div class="tbl-wrap"><table id="bt-summary"></table></div>
+      <h2>选股条件逐条测试</h2>
+      <p class="hint" id="exp-hint"></p>
+      <div class="tbl-wrap"><table id="exp-single"></table></div>
+      <h3>依次叠加</h3>
+      <div class="tbl-wrap"><table id="exp-steps"></table></div>
+      <div class="notes" id="exp-final"></div>
       <div class="grid2">
         <div><h3>逐年（逐笔）</h3><div class="tbl-wrap"><table id="bt-year"></table></div></div>
         <div><h3>按总分</h3><div class="tbl-wrap"><table id="bt-score"></table></div>

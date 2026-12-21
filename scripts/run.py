@@ -22,7 +22,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from screener import site_data, sources, store, strategy  # noqa: E402
+from screener import fundpanel, site_data, sources, store, strategy  # noqa: E402
 
 REPORTS = ROOT / "reports"
 
@@ -195,7 +195,19 @@ def main() -> int:
     ind_map = industry.set_index("code")["industry"] if not industry.empty else pd.Series(dtype=str)
     ind_rank = strategy.industry_rank(ret20, ind_map)
 
-    res = strategy.compute(w, names=names, factor=fac_now, idx_close=idx_close, cfg=cfg, ind_rank=ind_rank)
+    # 基本面（实盘：已公布即用）与相对强度
+    fcfg = cfg.get("fundamental", {})
+    qfq = w["close"] / fac_now.reindex(w["close"].columns).values
+    try:
+        fund = fundpanel.build(w["close"].index, list(w["close"].columns), qfq, cfg, live=True)
+        extras = fundpanel.live_extras(list(w["close"].columns), cfg)
+        finfo = fundpanel.latest_info(cfg)
+    except Exception as e:
+        print("基本面数据读取失败：", e)
+        fund, extras, finfo = {}, {}, pd.DataFrame()
+    rsr = strategy.rs_rank(w["close"], cfg.get("strength", {}).get("rs_days", 120))
+    res = strategy.compute(w, names=names, factor=fac_now, idx_close=idx_close, cfg=cfg, ind_rank=ind_rank,
+                           rs_rank=rsr, fund=fund)
     mkt = strategy.market_state(idx_close, cfg["market"]["weekly_ma"]).iloc[-1]
     last = w["close"].index[-1]
 
@@ -210,6 +222,20 @@ def main() -> int:
     # ---- 候选
     buy_codes = [c for c in res["buy"].columns if bool(res["buy"].at[last, c])]
     watch_codes = [c for c in res["watch"].columns if bool(res["watch"].at[last, c])]
+    pledge = extras.get("pledge", pd.Series(dtype=float))
+    holders_down = extras.get("holders_down", pd.Series(dtype=bool))
+    if fcfg.get("pledge_filter") and not pledge.empty:      # 质押只有最新数据，只在实盘过滤
+        bad = set(pledge[pledge > fcfg.get("pledge_max", 0.5)].index)
+        buy_codes = [c for c in buy_codes if c not in bad]
+        watch_codes = [c for c in watch_codes if c not in bad]
+
+    # 扭亏名单：财报扭亏（基础过滤内）+ 业绩预告扭亏
+    turn_codes = []
+    if res.get("turnaround") is not None:
+        turn_codes = [c for c in res["turnaround"].columns if bool(res["turnaround"].at[last, c])]
+    ft = extras.get("forecast_turn", pd.DataFrame())
+    fc_codes = [c for c in (ft["code"].tolist() if not ft.empty else [])
+                if c in res["base_filt"].columns and bool(res["base_filt"].at[last, c])]
     notes = []
     if not bool(mkt["ok"]) and cfg["market"]["weak_action"] == "block":
         notes.append("大盘弱势且设置为 block：不出买入信号。")
@@ -235,7 +261,8 @@ def main() -> int:
         atr_raw = raw(at("atr", c), c)
         m = mchg.get(c, np.nan)
         fl = flows.get(c)
-        score = int(at("score", c)) + int(m > 0 if not np.isnan(m) else 0) + int((fl or 0) > 0)
+        score = int(at("score", c)) + int(m > 0 if not np.isnan(m) else 0) + int((fl or 0) > 0) \
+            + int(bool(cfg["score"].get("holders_down")) and bool(holders_down.get(c, False)))
         stop = p - mult * atr_raw
         sh = ""
         if capital and atr_raw > 0:
@@ -320,7 +347,7 @@ def main() -> int:
         site_data.write(now=now, mode=mode, w=w, res=res, qi=qi, fac_now=fac_now, ind_map=ind_map, names=names,
                         mkt_series=strategy.market_state(idx_close, cfg["market"]["weekly_ma"]), mchg=mchg,
                         flows=flows, buy_codes=buy_codes, watch_codes=watch_codes, notes=notes, mlabel=mlabel,
-                        cfg=cfg)
+                        cfg=cfg, fund=fund, extras=extras, finfo=finfo, turn_codes=turn_codes, fc_codes=fc_codes)
     except Exception as e:
         print("仪表盘数据生成失败：", e)
 
@@ -344,6 +371,20 @@ def main() -> int:
               md_table(buy_rows),
               f"融资余额对比：{mlabel}", "",
               f"## 观察名单（等待金叉，前 {len(watch_rows)} 只）", "", md_table(watch_rows)]
+    turn_rows = []
+    for c in dict.fromkeys(turn_codes + fc_codes):
+        fi = finfo.loc[c] if c in finfo.index else {}
+        src = "+".join(x for x, ok in [("财报", c in turn_codes), ("预告", c in fc_codes)] if ok)
+        turn_rows.append({"代码": c, "名称": names.get(c, ""), "现价": fmt(qi.at[c, "price"]) if c in qi.index else "-",
+                          "来源": src, "最新季度": str(pd.Timestamp(fi["period"]).date()) if len(fi) else "-",
+                          "单季扣非(亿)": fmt(fi["dedt_q"] / 1e8) if len(fi) else "-",
+                          "此前连亏季数": fmt(fi["prior_losses"], 0) if len(fi) else "-",
+                          "营收同比": fmt(fi["rev_yoy"], 1, True) if len(fi) else "-",
+                          "周线趋势": "向上" if at("trend", c) else "否", "行业": ind_map.get(c, "-")})
+    lines += [f"## 扭亏名单（{len(turn_rows)} 只）", "",
+              "财报：最新单季扣非转正，此前连续≥2季亏损，同比改善且营收同比增长（报告期截止日后90天内）。"
+              "预告：近90天业绩预告净利润下限转正且去年同期亏损。只列名单，不代表买入信号。", "",
+              md_table(turn_rows)]
     lines += ["## 说明", "",
               f"- 全市场 {len(codes)} 只，今天有成交 {len(bars)} 只，今天除权 {n_ex} 只。",
               "- 止损价 = 现价（持仓用最高收盘）- 2×ATR；持仓另与 成本-2×ATR 取较高者。",

@@ -30,7 +30,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from screener import sources, store, strategy  # noqa: E402
+from screener import fundpanel, sources, store, strategy  # noqa: E402
 
 
 def simulate_trades(sig_idx, codes, arrays, lim, cfg, dates):
@@ -187,18 +187,9 @@ def kv_table(d: dict) -> str:
     return "| 指标 | 数值 |\n| --- | --- |\n" + "\n".join(f"| {k} | {fmtv(k, v)} |" for k, v in d.items()) + "\n"
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--start")
-    ap.add_argument("--end")
-    ap.add_argument("--chunk", type=int, default=800)
-    ap.add_argument("--out", default=str(ROOT / "reports" / "backtest.md"))
-    args = ap.parse_args()
-    cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
-    start = pd.Timestamp(args.start or cfg["backtest"]["start"])
-    end = pd.Timestamp(args.end) if args.end else None
+def prepare(cfg: dict, start: pd.Timestamp, end: pd.Timestamp | None = None, with_fund: bool = True) -> dict:
+    """读数据、算好与参数无关的东西（行业排名、相对强度、基本面面板），给多组参数共用。"""
     t0 = time.time()
-
     df = store.load_daily(start - pd.Timedelta(days=400))
     if end is not None:
         df = df[df["date"] <= end]
@@ -206,9 +197,6 @@ def main():
     del df
     dates = w["close"].index
     codes = list(w["close"].columns)
-    start_i = int(dates.searchsorted(start))
-    print(f"数据 {dates[0].date()}~{dates[-1].date()}，{len(codes)} 只，{time.time() - t0:.0f}s", flush=True)
-
     uni = store.read_meta("universe")
     names = uni.set_index("code")["name"]
     factor = store.read_meta("factors").set_index("code")["factor"]
@@ -216,19 +204,32 @@ def main():
     idx_close.index = pd.to_datetime(idx_close.index)
     industry = store.read_meta("industry")
     ind_map = industry.set_index("code")["industry"] if not industry.empty else pd.Series(dtype=str)
-
     cf = w["close"].ffill()
     ind_rank = strategy.industry_rank(cf / cf.shift(20) - 1, ind_map)
     del cf
+    rsr = strategy.rs_rank(w["close"], cfg.get("strength", {}).get("rs_days", 120))
+    fund = {}
+    if with_fund:
+        qfq = w["close"] / factor.reindex(codes).values
+        fund = fundpanel.build(dates, codes, qfq, cfg, live=False)
     mkt = strategy.market_state(idx_close.reindex(dates).ffill(), cfg["market"]["weekly_ma"])["ok"]
+    print(f"数据 {dates[0].date()}~{dates[-1].date()}，{len(codes)} 只，准备用时 {time.time() - t0:.0f}s", flush=True)
+    return dict(w=w, dates=dates, codes=codes, names=names, factor=factor, idx_close=idx_close,
+                ind_rank=ind_rank, rsr=rsr, fund=fund, mkt=mkt)
 
+
+def gen_trades(ctx: dict, cfg: dict, start_i: int, chunk: int = 800, verbose: bool = True):
+    """按参数 cfg 生成全部信号并逐笔模拟。返回 (trades, closes)。"""
+    w, dates, codes, names = ctx["w"], ctx["dates"], ctx["codes"], ctx["names"]
+    t0 = time.time()
     all_trades = []
     closes = {}
-    for k in range(0, len(codes), args.chunk):
-        cc = codes[k:k + args.chunk]
+    for k in range(0, len(codes), chunk):
+        cc = codes[k:k + chunk]
         sub = {f: w[f][cc] for f in w}
-        res = strategy.compute(sub, names=names, factor=factor, idx_close=idx_close, cfg=cfg,
-                               ind_rank=ind_rank[cc])
+        fund = {key: v[cc] for key, v in ctx["fund"].items()}
+        res = strategy.compute(sub, names=names, factor=ctx["factor"], idx_close=ctx["idx_close"], cfg=cfg,
+                               ind_rank=ctx["ind_rank"][cc], rs_rank=ctx["rsr"][cc], fund=fund)
         buy = res["buy"].values
         ti, ji = np.nonzero(buy)
         keep = ti >= start_i
@@ -242,10 +243,29 @@ def main():
         all_trades.extend(trs)
         for j, c in enumerate(cc):
             closes[k + j] = sub["close"].values[:, j]
-        print(f"  {min(k + args.chunk, len(codes))}/{len(codes)}  信号 {len(sig)}  {time.time() - t0:.0f}s", flush=True)
+        if verbose:
+            print(f"  {min(k + chunk, len(codes))}/{len(codes)}  信号 {len(sig)}  {time.time() - t0:.0f}s", flush=True)
+    trades = pd.DataFrame(all_trades, columns=["code", "signal", "entry_i", "exit_i", "entry_date", "exit_date",
+                                               "entry", "exit", "ret", "hold", "reason", "score", "j"])
+    trades["mkt_ok"] = trades["signal"].map(ctx["mkt"]).fillna(False).astype(bool)
+    return trades, closes
 
-    trades = pd.DataFrame(all_trades)
-    trades["mkt_ok"] = trades["signal"].map(mkt).fillna(False).astype(bool)
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--start")
+    ap.add_argument("--end")
+    ap.add_argument("--chunk", type=int, default=800)
+    ap.add_argument("--out", default=str(ROOT / "reports" / "backtest.md"))
+    args = ap.parse_args()
+    cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    start = pd.Timestamp(args.start or cfg["backtest"]["start"])
+    end = pd.Timestamp(args.end) if args.end else None
+    t0 = time.time()
+    ctx = prepare(cfg, start, end)
+    dates, codes, idx_close = ctx["dates"], ctx["codes"], ctx["idx_close"]
+    start_i = int(dates.searchsorted(start))
+    trades, closes = gen_trades(ctx, cfg, start_i, args.chunk)
     mp = cfg["backtest"]["max_positions"]
     curve_a, taken_a = portfolio(trades, closes, dates, mp, start_i)
     curve_b, taken_b = portfolio(trades[trades["mkt_ok"]], closes, dates, mp, start_i)

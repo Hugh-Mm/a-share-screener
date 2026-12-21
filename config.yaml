@@ -16,8 +16,12 @@ weekly:
   rsi_n: 14
 
 daily:
+  setup: rsi               # 买点类型：rsi = 近期 RSI 超卖或底背离；pullback = 回踩均线 + 缩量；either = 两者满足其一
   rsi_n: 14
   oversold: 30             # 最近 lookback 天内 RSI 低于此值
+  pullback_ma: [20, 60]    # 回踩：最近 lookback 天内最低价碰到 20 日或 60 日均线（误差 pullback_tol）
+  pullback_tol: 0.01
+  shrink_ratio: 0.8        # 缩量：前 5 日均量 < 前 20 日均量 × 0.8
   lookback: 5
   div_window: 35           # 底背离：和前 35 天的低点比较
   div_rsi_margin: 3        # RSI 低点要比前低高出的点数
@@ -27,16 +31,38 @@ daily:
 
 exit:
   atr_n: 14
-  atr_mult: 2.0            # 止损 = 买入价 - 2×ATR；移动止损 = 最高收盘 - 2×ATR
+  atr_mult: 3.0            # 止损 = 买入价 - 3×ATR；移动止损 = 最高收盘 - 3×ATR（回测：3 倍优于 2 倍）
   time_stop_days: 10       # 持有 10 个交易日涨幅不到 1×ATR 就离场
   time_stop_atr: 1.0
   weekly_rsi_overbought: 70
   daily_rsi_overbought: 70 # 只做提示，不强制卖出
 
+strength:
+  rs_rank_min: 0           # 相对强度：过去 rs_days 天涨幅的全市场百分位 ≥ 此值（0 = 不限制；0.8 = 前 20%）
+  rs_days: 120
+
+fundamental:               # 基本面（数据：同花顺 / 新浪，每周更新）
+  loss_filter: false       # 剔除最近 loss_quarters 个单季度扣非净利润都 < 0 的公司（回测未改善，暂不启用）
+  loss_quarters: 5
+  turnaround_prior_losses: 2      # 扭亏：本季扣非 > 0，之前连续 ≥ 2 季 < 0，同比改善
+  turnaround_need_revenue_growth: true   # 并且营收同比增长
+  turnaround_days: 90      # 报告期截止日后 90 天内算"扭亏股"（约 60 个交易日）
+  goodwill_filter: false   # 回测未改善，暂不启用
+  goodwill_max: 0.3        # 商誉 / 归母净资产 > 30%
+  goodwill_months: [1, 2, 3, 4]   # 只在年报减值季排除
+  mcap_filter: false       # 单独测试改善，但叠加后训练期变差，暂不启用
+  min_float_mv: 3.0e+9     # 流通市值 < 30 亿排除
+  unlock_filter: true      # 回测通过，启用
+  unlock_days: 30          # 未来 30 天
+  unlock_max_ratio: 0.1    # 累计解禁股数 ≥ 流通股本 10% 排除
+  pledge_filter: true      # 只在实盘（没有历史数据，无法回测）：持股 ≥5% 的十大股东质押比例 > pledge_max 排除
+  pledge_max: 0.5
+
 score:
   industry_top_pct: 0.67   # 所在申万一级行业 20 日涨幅排名在前 1/3 加 1 分
   flow_days: 3             # 主力资金近 3 日净流入为正加 1 分（东方财富，仅参考）
   margin_days: 5           # 融资余额 5 日增加加 1 分
+  holders_down: true       # 股东户数连续两期减少加 1 分（只在实盘，数据只有近几期）
 
 risk:
   risk_per_trade: 0.01     # 每笔最多亏总资金 1%（用 ATR 算仓位）

@@ -19,9 +19,10 @@ def main() -> int:
     shutil.copytree(ROOT / "site", out)
     (out / "data").mkdir()
     shutil.copy(src, out / "data" / "latest.json")
-    bt = ROOT / "reports" / "backtest.json"
-    if bt.exists():
-        shutil.copy(bt, out / "data" / "backtest.json")
+    for name in ("backtest.json", "experiments.json"):
+        f = ROOT / "reports" / name
+        if f.exists():
+            shutil.copy(f, out / "data" / name)
     (out / ".nojekyll").write_text("")
     print("网站已生成：", out)
     return 0
