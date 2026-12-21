@@ -13,6 +13,7 @@ import argparse
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import time as dtime
 from pathlib import Path
 
@@ -146,6 +147,15 @@ def main() -> int:
     if q.empty:
         print("行情请求失败")
         return 1
+    # 收盘模式：等收盘集合竞价结果出来（多数行情时间 ≥ 15:00），最多等 3 分钟
+    if mode == "close":
+        for _ in range(6):
+            qt = q[q["dt"].dt.normalize() == today]
+            if len(qt) and (qt["dt"].dt.time >= dtime(15, 0)).mean() > 0.8:
+                break
+            print("等待收盘行情…", flush=True)
+            time.sleep(30)
+            q = sources.quotes(codes + [index_code])
     q_today = q[q["dt"].dt.normalize() == today]
     if len(q_today) < 0.5 * len(q):
         print(f"{today.date()} 不是交易日（行情日期不是今天），跳过")
@@ -387,7 +397,7 @@ def main() -> int:
               md_table(turn_rows)]
     lines += ["## 说明", "",
               f"- 全市场 {len(codes)} 只，今天有成交 {len(bars)} 只，今天除权 {n_ex} 只。",
-              "- 止损价 = 现价（持仓用最高收盘）- 2×ATR；持仓另与 成本-2×ATR 取较高者。",
+              f"- 止损价 = 现价（持仓用最高收盘）- {mult:g}×ATR；持仓另与 成本-{mult:g}×ATR 取较高者。",
               "- 资金流来自东方财富按单笔大小的估算，仅作参考。"] + [f"- {n}" for n in notes]
     text = "\n".join(lines) + "\n"
 
