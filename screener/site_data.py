@@ -149,7 +149,7 @@ def write(*, now, mode, w, res, qi, fac_now, ind_map, names, mkt_series, mchg, f
         "rs_rank_min": cfg.get("strength", {}).get("rs_rank_min", 0), "setup": cfg["daily"].get("setup", "rsi"),
         "strategies": {k: {"name": v["name"], "exit": v["exit"],
                            **{p: v[p] for p in v if p not in ("name", "exit")}}
-                       for k, v in cfg.get("strategies", {}).items()},
+                       for k, v in cfg.get("strategies", {}).items() if v.get("live", True) is not False},
     }
     OUT.mkdir(exist_ok=True)
     p = OUT / "latest.json"

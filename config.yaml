@@ -48,6 +48,39 @@ strategies:
     shrink_ratio: 0.8        # 缩量：前 5 日均量 < 前 20 日均量 × 0.8
     vol_ratio: 1.2           # 触发：收盘 > 昨日最高价且 > 5 日均线，量比 > 1.2
     exit: {atr_mult: 3.0, death_cross: true, weekly_rsi_overbought: 70, time_stop_days: 10, time_stop_atr: 1.0}
+  A2:
+    name: 趋势回调（新版）
+    type: pullback
+    live: false              # 还在测试，不在网页上出名单
+    touch_ma: 10             # 回踩 10 日均线
+    touch_tol: 0.01
+    rsi_low: 35
+    rsi_high: 55
+    shrink_ratio: 0.8
+    vol_ratio: 1.2
+    reclaim_ma5: true        # 今天收盘重新站上 5 日线（昨天收盘在 5 日线下方或附近）
+    exit: {atr_mult: 3.0, death_cross: false, weekly_rsi_overbought: 70, time_stop_days: 10, time_stop_atr: 1.0}
+    position:                # 仓位与止盈管理（见 screener/account.py）
+      risk_pct: 0.01         # 首仓 = 1% ÷ (3×ATR/股价)，限制在 10%~20%
+      first_min: 0.10
+      first_max: 0.20
+      weak_market_first: 0.10
+      max_weight: 0.30       # 单只股票不超过总资产 30%
+      ma_exit: 20            # 阶段 1：收盘跌破 20 日均线卖出
+      stage2_gain: 0.20      # 收盘涨幅 ≥ 20% 进入阶段 2
+      s2_floor_days: 2       # 2 个交易日内跌回 15% 以下 → 全部卖出
+      s2_floor_gain: 0.15
+      s2_pullback: 0.05      # 涨幅比最高回落 5 个百分点 → 全部卖出（超过 30% 后改为减原持仓 25%）
+      s2_target_days: 5      # 5 个交易日内没涨到 30% → 全部卖出
+      s2_reduce_lo: 0.25     # 25%~30% 减仓 50%
+      s2_target: 0.30        # 超过 30% 减仓 25%
+      retrace: [0.33, 0.50, 0.66]
+      touch_tol: 0.005       # 触及：最低价在回撤位 0.5% 以内
+      break_tol: 0.01        # 跌破：收盘低于回撤位 1% 以上
+      confirm_days: 2        # 触及后 2 天收盘不破
+      renew_high: 0.03       # 收盘超过原最高 3% 才重算回撤位
+      start_lookback: 5      # 起涨价 = 买入前 5 日最低价，离买入价 1~3×ATR
+      add_back: true         # 回撤加仓开关（测试"不加仓"版本时设 false）
   B:
     name: 超跌反弹
     ma_long: 250             # 250 日均线不低于 20 天前（排除长期下跌）

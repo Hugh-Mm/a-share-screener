@@ -152,15 +152,17 @@ def compute(w: dict[str, pd.DataFrame], *, names: pd.Series, factor: pd.Series,
     sig = {}
 
     # A 趋势回调：周线向上；回踩均线 + RSI 回到中位 + 缩量；放量收复昨日高点和 5 日线
-    a = S.get("A")
-    if a:
+    for ka in [k for k in S if k == "A" or S[k].get("type") == "pullback"]:
+        a = S[ka]
         maA = c.rolling(a["touch_ma"], min_periods=a["touch_ma"]).mean()
         touchA = (l / maA).rolling(lb, min_periods=1).min() <= 1 + a["touch_tol"]
         shrinkA = (v.rolling(5, min_periods=3).mean() / v.rolling(20, min_periods=10).mean()).shift(1) < a["shrink_ratio"]
         setupA = touchA & (rsi_min5 >= a["rsi_low"]) & (rsi_min5 <= a["rsi_high"]) & shrinkA & \
             (pc_ > ind.prev_valid(ma60) * 0.98)
         trigA = (c > ph) & (c > ma5) & (vratio > a["vol_ratio"])
-        sig["A"] = (filt & trend & setupA & trigA, filt & trend & setupA & ~trigA)
+        if a.get("reclaim_ma5"):                       # 重新站上 5 日线：昨天收盘不在 5 日线上方
+            trigA &= pc_ <= ind.prev_valid(ma5)
+        sig[ka] = (filt & trend & setupA & trigA, filt & trend & setupA & ~trigA)
 
     # B 超跌反弹：长期均线不向下；近期超卖或底背离；MACD 柱零轴下拐头 + 收阳收涨
     b = S.get("B")

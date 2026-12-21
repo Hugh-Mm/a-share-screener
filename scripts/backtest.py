@@ -128,7 +128,8 @@ STRATS = {"O": "原规则"}
 
 
 def strategy_keys(cfg: dict) -> list[str]:
-    return ["O"] + list(cfg.get("strategies", {}).keys())
+    # 带仓位管理（position）的标准用 scripts/account_backtest.py 单独回测
+    return ["O"] + [k for k, v in cfg.get("strategies", {}).items() if "position" not in v]
 
 
 def strategy_name(cfg: dict, k: str) -> str:

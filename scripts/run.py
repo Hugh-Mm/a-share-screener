@@ -243,7 +243,7 @@ def main() -> int:
     strat = {}
     for k in cfg.get("strategies", {}):
         bk, wk = f"buy_{k}", f"watch_{k}"
-        if bk not in res:
+        if bk not in res or cfg["strategies"][k].get("live", True) is False:
             continue
         strat[k] = ([c for c in res[bk].columns if bool(res[bk].at[last, c]) and c not in bad],
                     [c for c in res[wk].columns if bool(res[wk].at[last, c]) and c not in bad])
