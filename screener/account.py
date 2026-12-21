@@ -279,9 +279,10 @@ def simulate(*, dates, codes, O, H, L, C, ATR, MA5, MA20, WRSI, LOW5, BUY, SCORE
                 pct = min(max(pct, P["first_min"]), P["first_max"])
                 if not MKT[i]:
                     pct = P["weak_market_first"]
-                amt = min(pct * eq, free)
-                if amt < 100 * c:
+                amt = pct * eq
+                if free < 0.8 * amt or amt < 100 * c:     # 钱不够一个完整首仓就不开，避免零碎小仓
                     continue
+                amt = min(amt, free)
                 lo = LOW5[i, j]
                 sp = min(max(lo, c - 3 * a), c - 1 * a) if np.isfinite(lo) else c - 3 * a
                 orders.append({"side": "buy", "j": j, "amount": amt, "atr": a, "pct": pct, "start_px": sp})
