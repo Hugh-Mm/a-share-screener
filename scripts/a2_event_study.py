@@ -52,13 +52,14 @@ def main():
     O, C, L = w["open"].values, w["close"].ffill().values, w["low"].values
     Craw = w["close"].values
     ATR, WR = res["atr"].values, res["wrsi"].ffill().values
+    DR = res["rsi"].ffill().values
     MA20 = w["close"].ffill().rolling(20, min_periods=20).mean().values
     LOW5 = w["low"].rolling(5, min_periods=1).min().values
     IX = idx.reindex(dates).ffill().values
     lim = np.array([sources.limit_pct(c, uni.get(c, "")) for c in codes])
     n, m = C.shape
     pad = lambda a: np.vstack([a, np.full((H + 2, a.shape[1]), np.nan)])  # noqa: E731
-    Cp, Lp, WRp, MAp = pad(C), pad(L), pad(WR), pad(MA20)
+    Cp, Lp, WRp, MAp, DRp = pad(C), pad(L), pad(WR), pad(MA20), pad(DR)
     IXp = np.r_[IX, np.full(H + 2, np.nan)]
 
     BUY = res["buy_A2"].fillna(False).values
@@ -77,6 +78,7 @@ def main():
     ex = ret - mret
     atrp = ATR[ti, ji] / op
     wr = WRp[rows, ji[:, None]]
+    dr = DRp[rows, ji[:, None]]
     below20 = Cp[rows, ji[:, None]] / MAp[rows, ji[:, None]] - 1
     sig_date = dates[ti]
     start_px = np.minimum(np.maximum(LOW5[ti, ji], C[ti, ji] - 3 * ATR[ti, ji]), C[ti, ji] - ATR[ti, ji]) / op - 1
@@ -201,12 +203,31 @@ def main():
             cells += [Q(np.mean(h[msk])), P(np.nanmean(at)), P(np.nanmean(a20)), P(np.nanmean(a12))]
         L_.append(f"| 周 RSI ≥ {thr} | " + " | ".join(cells) + " |")
 
+    # 7b 日 RSI
+    L_ += ["", "## 7b. 日 RSI 超过 70 ~ 85 之后", "",
+           "持有期间日 RSI(14) 第一次超过门槛（买入当天不算），从那天收盘到之后 20 天、到第 12 周的后续收益。负数说明这时卖出是对的。", "",
+           "| 门槛 | 训练：发生比例 | 训练：发生时已涨 | 训练：之后20天 | 训练：之后到12周 | 验证：发生比例 | 验证：发生时已涨 | 验证：之后20天 | 验证：之后到12周 |",
+           "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+    for thr in (70, 75, 80, 85):
+        cond = dr >= thr
+        cond[:, 0] = False
+        first = np.where(cond.any(axis=1), cond.argmax(axis=1), -1)
+        cells = []
+        for pn, msk in periods.items():
+            h = msk & (first >= 0)
+            f = first[h]
+            at = ret[h, f]
+            a20 = (1 + Cp[np.minimum(e[h] + f + 20, n + H), ji[h]] / op[h] - 1) / (1 + at) - 1
+            a12 = (1 + ret[h, -1]) / (1 + at) - 1
+            cells += [Q(np.mean(h[msk])), P(np.nanmean(at)), P(np.nanmean(a20)), P(np.nanmean(a12))]
+        L_.append(f"| 日 RSI ≥ {thr} | " + " | ".join(cells) + " |")
+
     # 8 完整卖出方案对比（按收盘价判断、当天收盘价成交近似）
     idxs = np.arange(len(op))
     hi_close = np.fmax.accumulate(np.nan_to_num(ret, nan=-9), axis=1)
     atr_m = atrp[:, None]
 
-    def policy(stop=None, tp=None, rsi=None, max_d=H - 1, protect=0, trail=None, ma=None, tstop=None):
+    def policy(stop=None, tp=None, rsi=None, max_d=H - 1, protect=0, trail=None, ma=None, tstop=None, drsi=None):
         exit_d = np.full(len(op), max_d)
         cond = np.zeros_like(ret, dtype=bool)
         dd = np.arange(H)[None, :]
@@ -216,6 +237,8 @@ def main():
             cond |= ret >= tp
         if rsi is not None:
             cond |= wr >= rsi
+        if drsi is not None:
+            cond |= (dr >= drsi) & (dd >= 1)
         if trail is not None:
             cond |= (ret <= hi_close - trail * atr_m) & (dd >= protect)
         if ma is not None:
@@ -238,6 +261,11 @@ def main():
         ("12 周 + 周RSI≥85 卖", dict(rsi=85)),
         ("12 周 + 周RSI≥80 卖", dict(rsi=80)),
         ("12 周 + 涨到 20% 卖 + 跌 15% 止损", dict(tp=0.20, stop=-0.15)),
+        ("12 周 + 日RSI≥80 卖", dict(drsi=80)),
+        ("12 周 + 日RSI≥85 卖", dict(drsi=85)),
+        ("12 周 + 涨到 20% 卖 + 日RSI≥80 卖", dict(tp=0.20, drsi=80)),
+        ("12 周 + 涨到 20% 卖 + 日RSI≥80 卖 + 周RSI≥85 卖", dict(tp=0.20, drsi=80, rsi=85)),
+        ("8 周 + 涨到 20% 卖 + 日RSI≥80 卖", dict(tp=0.20, drsi=80, max_d=39)),
         ("保护期 4 周后 3×ATR 移动止损 + 20% 卖 + 周RSI≥85", dict(trail=3, protect=20, tp=0.20, rsi=85)),
         ("保护期 4 周后 跌破20日线3% 卖 + 20% 卖 + 周RSI≥85", dict(ma=-0.03, protect=20, tp=0.20, rsi=85)),
     ]
