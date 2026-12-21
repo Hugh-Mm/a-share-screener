@@ -37,27 +37,13 @@ def pct(x, nd=1):
     return "-" if x is None or not np.isfinite(x) else f"{x * 100:+.{nd}f}%"
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--strategy", default="A2")
-    ap.add_argument("--codes", nargs="*")
-    ap.add_argument("--start", default="2023-12-22")
-    ap.add_argument("--end")
-    ap.add_argument("--capital", type=float, default=1_000_000)
-    ap.add_argument("--seeds", type=int, default=5, help="同一天信号多于空位时随机挑，跑几次")
-    ap.add_argument("--top-mv", type=float, default=0,
-                    help="只在当天流通市值排名前 X 的股票里买（0.5 = 前 50%）；每天动态计算")
-    ap.add_argument("--out", default=str(ROOT / "reports" / "account_A2_test"))
-    args = ap.parse_args()
-    t0 = time.time()
-    cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
-    sc = cfg["strategies"][args.strategy]
-    start = pd.Timestamp(args.start)
-
+def build_inputs(cfg, sc, start, end=None, codes=None, top_mv=0.0, strategy_key="A2"):
+    """读数据、算信号，返回 simulate() 需要的输入以及基准所需的东西。"""
+    given = bool(codes)
     df = store.load_daily(start - pd.Timedelta(days=500))
-    if args.end:
-        df = df[df["date"] <= pd.Timestamp(args.end)]
-    codes = [sources.norm_code(c) for c in args.codes] if args.codes else None
+    if end:
+        df = df[df["date"] <= pd.Timestamp(end)]
+    codes = [sources.norm_code(c) for c in codes] if codes else None
     if codes:
         df = df[df["code"].isin(codes)]
     w = strategy.to_wide(df)
@@ -77,19 +63,41 @@ def main():
              C=c.values, ATR=(res["atr"] / fac.values).values, MA5=c.rolling(5).mean().values,
              MA20=c.rolling(sc["position"]["ma_exit"]).mean().values, WRSI=res["wrsi"].values,
              LOW5=qfq["low"].rolling(sc["position"]["start_lookback"], min_periods=1).min().values,
-             BUY=res[f"buy_{args.strategy}"].fillna(False).values, SCORE=res["score"].values, MKT=mkt,
+             BUY=res[f"buy_{strategy_key}"].fillna(False).values, SCORE=res["score"].values, MKT=mkt,
              lim=np.array([sources.limit_pct(x, uni.get(x, "")) for x in codes]), names=uni.to_dict())
     si = int(dates.searchsorted(start))
-    pool_note = "（指定名单）" if args.codes else "（全市场）"
+    pool_note = "（指定名单）" if given else "（全市场）"
     bh_cols = list(range(len(codes)))
-    if args.top_mv:
+    if top_mv:
         mv = fund.get("float_mv")
         rk = mv.rank(axis=1, pct=True, ascending=False)      # 1 = 最大
-        in_pool = (rk <= args.top_mv).fillna(False).values
+        in_pool = (rk <= top_mv).fillna(False).values
         A["BUY"] = A["BUY"] & in_pool
-        pool_note = f"（每天流通市值前 {args.top_mv:.0%}，起始日约 {int(in_pool[si].sum())} 只）"
+        pool_note = f"（每天流通市值前 {top_mv:.0%}，起始日约 {int(in_pool[si].sum())} 只）"
         bh_cols = list(np.nonzero(in_pool[si])[0])
 
+    return A, si, dict(dates=dates, codes=codes, c=c, idx=idx, pool_note=pool_note, bh_cols=bh_cols, close_df=c)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--strategy", default="A2")
+    ap.add_argument("--codes", nargs="*")
+    ap.add_argument("--start", default="2023-12-22")
+    ap.add_argument("--end")
+    ap.add_argument("--capital", type=float, default=1_000_000)
+    ap.add_argument("--seeds", type=int, default=5, help="同一天信号多于空位时随机挑，跑几次")
+    ap.add_argument("--top-mv", type=float, default=0,
+                    help="只在当天流通市值排名前 X 的股票里买（0.5 = 前 50%）；每天动态计算")
+    ap.add_argument("--out", default=str(ROOT / "reports" / "account_A2_test"))
+    args = ap.parse_args()
+    t0 = time.time()
+    cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    sc = cfg["strategies"][args.strategy]
+    start = pd.Timestamp(args.start)
+
+    A, si, X = build_inputs(cfg, sc, start, args.end, args.codes, args.top_mv, args.strategy)
+    dates, codes, c, idx, pool_note, bh_cols = X["dates"], X["codes"], X["c"], X["idx"], X["pool_note"], X["bh_cols"]
     runs, mc = {}, {}
     for tag, addb in [("完整规则", True), ("不回撤加仓", False)]:
         pcfg = copy.deepcopy(sc["position"])

@@ -55,6 +55,8 @@ class Pos:
     cnt66: int = 0
     add66: bool = False
     last_reduce: int = 0
+    below: int = 0                 # 连续收在止损均线下方的天数
+    wrsi_done: bool = False
     start_px: float = 0.0
     events: list = field(default_factory=list)
 
@@ -181,15 +183,29 @@ def simulate(*, dates, codes, O, H, L, C, ATR, MA5, MA20, WRSI, LOW5, BUY, SCORE
                     p.events.append(f"{dates[i]:%m-%d} 进入阶段2（+{g:.0%}）")
                 else:
                     why = None
+                    ma = MA20[i, j]                         # 止损均线（天数由 ma_exit 决定）
+                    mode = P.get("ma_exit_mode", "close")
+                    if np.isfinite(ma):
+                        lvl = ma * (1 - P.get("ma_exit_buffer", 0.03)) if mode == "buffer" else ma
+                        p.below = p.below + 1 if c < lvl else 0
+                    need = P.get("ma_exit_days", 2) if mode == "consec" else 1
+                    wob = exit_cfg.get("weekly_rsi_overbought")
                     if c < p.stop:
                         why = f"跌破{exit_cfg['atr_mult']:g}×ATR移动止损"
-                    elif np.isfinite(MA20[i, j]) and c < MA20[i, j]:
-                        why = "跌破20日线"
+                    elif p.below >= need:
+                        why = f"跌破{P.get('ma_exit', 20)}日线"
                     elif exit_cfg.get("time_stop_days") and p.held >= exit_cfg["time_stop_days"] and \
                             c - p.first_px < exit_cfg.get("time_stop_atr", 1.0) * p.atr0:
                         why = "时间止损"
-                    elif exit_cfg.get("weekly_rsi_overbought") and WRSI[i, j] >= exit_cfg["weekly_rsi_overbought"]:
-                        why = "周RSI超买"
+                    elif wob and WRSI[i, j] >= wob:
+                        if P.get("wrsi_action", "all") == "half":
+                            if not p.wrsi_done:
+                                p.wrsi_done = True
+                                sh = _lot(p.shares * 0.5)
+                                p.last_reduce = sh
+                                sell(p, False, sh, "周RSI超买减仓50%")
+                        else:
+                            why = "周RSI超买"
                     if why:
                         sell(p, why=why)
                     continue
