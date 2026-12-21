@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A股选股仪表盘</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="viz-root">
+  <header class="top">
+    <div class="title">
+      <h1>A股选股仪表盘</h1>
+      <div class="sub" id="meta">加载中…</div>
+    </div>
+    <div class="badges" id="badges"></div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="signals" class="on">选股信号</button>
+    <button role="tab" data-tab="all">全市场</button>
+    <button role="tab" data-tab="hold">持仓</button>
+    <button role="tab" data-tab="market">大盘与行业</button>
+    <button role="tab" data-tab="bt">回测</button>
+  </nav>
+
+  <main>
+    <!-- 选股信号 -->
+    <section id="tab-signals" class="tab on">
+      <div class="tiles" id="tiles"></div>
+      <div class="note" id="intraday-note" hidden>盘中数据：今天的K线还没走完，信号到收盘可能变化。</div>
+      <h2>买入信号</h2>
+      <p class="hint">周线向上（收盘在20周均线上方且均线向上）+ 近5日 RSI&lt;30 或底背离 + 今天 MACD 金叉 + 放量。点一行看K线。</p>
+      <div class="tbl-wrap"><table id="buy-table"></table></div>
+      <h2>观察名单</h2>
+      <p class="hint">满足周线趋势和超卖/背离，还在等金叉。</p>
+      <div class="tbl-wrap"><table id="watch-table"></table></div>
+      <div class="notes" id="notes"></div>
+    </section>
+
+    <!-- 全市场 -->
+    <section id="tab-all" class="tab">
+      <div class="filters">
+        <input id="f-q" type="search" placeholder="代码或名称">
+        <select id="f-ind"><option value="">全部行业</option></select>
+        <label><input type="checkbox" id="f-filt" checked> 通过基础过滤</label>
+        <label><input type="checkbox" id="f-trend"> 周线向上</label>
+        <label><input type="checkbox" id="f-os"> 近5日超卖</label>
+        <label><input type="checkbox" id="f-div"> 底背离</label>
+        <label><input type="checkbox" id="f-gold"> 今日金叉</label>
+        <label><input type="checkbox" id="f-rs"> 跑赢大盘</label>
+        <span class="range">RSI <input id="f-rmin" type="number" min="0" max="100" placeholder="最小">–<input id="f-rmax" type="number" min="0" max="100" placeholder="最大"></span>
+        <span class="range">成交额≥<input id="f-amt" type="number" min="0" step="0.5" placeholder="亿">亿</span>
+        <button id="f-reset" class="ghost">重置</button>
+        <button id="f-csv" class="ghost">导出 CSV</button>
+      </div>
+      <div class="count" id="all-count"></div>
+      <div class="tbl-wrap"><table id="all-table"></table></div>
+      <div class="pager" id="pager"></div>
+    </section>
+
+    <!-- 持仓 -->
+    <section id="tab-hold" class="tab">
+      <p class="hint">持仓只保存在<strong>这个浏览器</strong>里，不会上传。换设备请用"导出 / 导入"。</p>
+      <form id="hold-form" class="filters">
+        <input name="code" placeholder="代码，如 600519" required>
+        <input name="cost" type="number" step="0.001" placeholder="成本价（可选）">
+        <input name="shares" type="number" step="100" placeholder="股数（可选）">
+        <input name="buy_date" type="date" title="买入日期（可选，用于移动止损和时间止损）">
+        <button type="submit">添加 / 更新</button>
+        <button type="button" id="hold-export" class="ghost">导出</button>
+        <button type="button" id="hold-import" class="ghost">导入</button>
+      </form>
+      <div class="tbl-wrap"><table id="hold-table"></table></div>
+      <div id="hold-alerts"></div>
+    </section>
+
+    <!-- 大盘与行业 -->
+    <section id="tab-market" class="tab">
+      <h2>沪深300 与 20 周均线</h2>
+      <p class="hint" id="mkt-hint"></p>
+      <div class="legend" id="mkt-legend"></div>
+      <div class="chart" id="mkt-chart"></div>
+      <h2>行业强度（申万一级，20 日涨幅中位数）</h2>
+      <p class="hint">排名前 1/3 的行业，个股加 1 分。</p>
+      <div id="ind-bars" class="bars"></div>
+    </section>
+
+    <!-- 回测 -->
+    <section id="tab-bt" class="tab">
+      <h2>组合净值</h2>
+      <p class="hint" id="bt-hint"></p>
+      <div class="legend" id="bt-legend"></div>
+      <div class="chart" id="bt-chart"></div>
+      <div class="tbl-wrap"><table id="bt-summary"></table></div>
+      <div class="grid2">
+        <div><h3>逐年（逐笔）</h3><div class="tbl-wrap"><table id="bt-year"></table></div></div>
+        <div><h3>按总分</h3><div class="tbl-wrap"><table id="bt-score"></table></div>
+             <h3>按大盘环境</h3><div class="tbl-wrap"><table id="bt-mkt"></table></div>
+             <h3>卖出原因</h3><div class="tbl-wrap"><table id="bt-reason"></table></div></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 个股详情 -->
+  <div id="drawer" class="drawer" hidden>
+    <div class="drawer-box" role="dialog" aria-modal="true">
+      <div class="drawer-head">
+        <div><h2 id="d-title"></h2><div class="sub" id="d-sub"></div></div>
+        <button id="d-close" class="ghost" aria-label="关闭">✕</button>
+      </div>
+      <div class="kv" id="d-kv"></div>
+      <div class="legend" id="d-legend"></div>
+      <div class="chart tall" id="d-k"></div>
+      <div class="legend" id="d-legend2"></div>
+      <div class="chart short" id="d-macd"></div>
+      <div class="legend" id="d-legend3"></div>
+      <div class="chart short" id="d-rsi"></div>
+      <div class="sub" id="d-status"></div>
+    </div>
+  </div>
+
+  <footer>数据：腾讯、同花顺、新浪、交易所、东方财富。仅供学习研究，不构成投资建议。
+    <a href="https://github.com/Hugh-Mm/a-share-screener">源代码</a></footer>
+</div>
+<script src="vendor/lightweight-charts.standalone.production.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

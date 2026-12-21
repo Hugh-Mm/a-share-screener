@@ -22,7 +22,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from screener import sources, store, strategy  # noqa: E402
+from screener import site_data, sources, store, strategy  # noqa: E402
 
 REPORTS = ROOT / "reports"
 
@@ -315,8 +315,17 @@ def main() -> int:
             "主力净流入(万)": fmt(flows[c] / 1e4, 0) if flows.get(c) is not None else "-",
         })
 
+    # ---- 仪表盘数据
+    try:
+        site_data.write(now=now, mode=mode, w=w, res=res, qi=qi, fac_now=fac_now, ind_map=ind_map, names=names,
+                        mkt_series=strategy.market_state(idx_close, cfg["market"]["weekly_ma"]), mchg=mchg,
+                        flows=flows, buy_codes=buy_codes, watch_codes=watch_codes, notes=notes, mlabel=mlabel,
+                        cfg=cfg)
+    except Exception as e:
+        print("仪表盘数据生成失败：", e)
+
     # ---- 写报告
-    label = "收盘" if mode == "close" else "盘中"
+    label ="收盘" if mode == "close" else "盘中"
     lines = [f"# A股选股报告 {now:%Y-%m-%d %H:%M}（{label}）", ""]
     lines.append(f"**大盘**：沪深300 {mkt['close']:.2f}，20周均线 {mkt['ma_w']:.2f}，"
                  + ("**强势**（正常仓位）" if mkt["ok"] else "**弱势**（建议降低仓位或不开新仓）"))

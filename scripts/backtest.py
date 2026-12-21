@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import time
 from pathlib import Path
@@ -296,6 +297,32 @@ def main():
     trades.drop(columns=["j", "entry_i", "exit_i"]).to_csv(Path(args.out).with_suffix(".trades.csv"),
                                                            index=False, encoding="utf-8-sig")
     curve_a.join(curve_b, rsuffix="_mkt").to_csv(Path(args.out).with_suffix(".equity.csv"), encoding="utf-8-sig")
+
+    # 仪表盘用的数据
+    def r(x, nd=4):
+        return None if x is None or (isinstance(x, float) and not np.isfinite(x)) else round(float(x), nd)
+
+    def grp(by, label=lambda k: str(k)):
+        out = []
+        for k, g in trades.groupby(by):
+            st = trade_stats(g)
+            out.append({"k": label(k), "n": st["交易数"], "win": r(st["胜率"]), "avg": r(st["平均收益"])})
+        return out
+
+    eq = pd.DataFrame({"A": curve_a["equity"], "B": curve_b["equity"], "I": bench}).dropna()
+    js = {
+        "period": [str(dates[start_i].date()), str(dates[-1].date())], "max_positions": mp,
+        "summary": [{"name": nm, **{k: r(v) for k, v in stats_curve(cv).items()},
+                     "trades": len(tk) if tk is not None else None}
+                    for nm, cv, tk in [("A 不看大盘", curve_a["equity"], taken_a),
+                                       ("B 大盘过滤", curve_b["equity"], taken_b),
+                                       ("沪深300", bench, None)]],
+        "trade_stats": {k: r(v) for k, v in trade_stats(trades).items()},
+        "by_score": grp("score"), "by_market": grp("mkt_ok", lambda k: "强势" if k else "弱势"),
+        "by_reason": grp("reason"), "by_year": grp(pd.to_datetime(trades["signal"]).dt.year),
+        "equity": [[d.strftime("%Y-%m-%d"), r(a), r(b), r(i)] for d, (a, b, i) in eq.iterrows()],
+    }
+    Path(args.out).with_suffix(".json").write_text(json.dumps(js, ensure_ascii=False), encoding="utf-8")
     print(text)
 
 

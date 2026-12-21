@@ -17,6 +17,8 @@ on:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 concurrency:
   group: screener
@@ -26,6 +28,8 @@ jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      site: ${{ steps.site.outputs.built }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,3 +60,24 @@ jobs:
             sleep $((i * 5))
           done
           exit 1
+
+      - name: 生成仪表盘网页
+        id: site
+        run: |
+          if python scripts/build_site.py; then echo "built=true" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.site.outputs.built == 'true'
+        with:
+          path: _site
+
+  deploy:
+    needs: run
+    if: needs.run.outputs.site == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

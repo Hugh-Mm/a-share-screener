@@ -1,0 +1,522 @@
+/* A股选股仪表盘 —— 纯前端，数据来自 data/latest.json 与 data/backtest.json；
+   个股K线在浏览器里直接从腾讯行情接口（JSONP）读取；持仓只存在 localStorage。 */
+(() => {
+  "use strict";
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const root = $(".viz-root");
+  const css = (v) => getComputedStyle(root).getPropertyValue(v).trim();
+  const LWC = window.LightweightCharts;
+
+  let D = null;          // latest.json
+  let BT = null;         // backtest.json
+  let S = [];            // 全部股票（对象）
+  const byCode = new Map();
+
+  // ---------------------------------------------------------------- 格式化
+  const isNum = (x) => typeof x === "number" && isFinite(x);
+  const num = (x, nd = 2) => (isNum(x) ? x.toFixed(nd) : "-");
+  const pct = (x, nd = 2, sign = true) => (isNum(x) ? (sign && x > 0 ? "+" : "") + (x * 100).toFixed(nd) + "%" : "-");
+  const updn = (x) => (isNum(x) ? (x > 0 ? "up" : x < 0 ? "down" : "") : "");
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const yes = (b) => (b ? "是" : "");
+
+  // ---------------------------------------------------------------- 表格
+  function table(el, cols, rows, opt = {}) {
+    const st = (el._sort = el._sort || { key: opt.sortKey, asc: !!opt.asc });
+    const sorted = st.key ? [...rows].sort((a, b) => cmp(val(a, st.key, cols), val(b, st.key, cols), st.asc)) : rows;
+    const shown = opt.page != null ? sorted.slice(opt.page * opt.size, (opt.page + 1) * opt.size) : sorted;
+    const head = "<thead><tr>" + cols.map((c) =>
+      `<th data-k="${c.k}" class="${c.left ? "l" : ""} ${st.key === c.k ? "sorted" + (st.asc ? " asc" : "") : ""}"` +
+      ` title="${esc(c.tip || "")}">${c.t}</th>`).join("") + "</tr></thead>";
+    const body = shown.length
+      ? shown.map((r) => `<tr data-code="${r.code || ""}">` + cols.map((c) => {
+          const v = c.f ? c.f(r) : r[c.k];
+          return `<td class="${c.left ? "l" : ""} ${c.cls ? c.cls(r) : ""}">${v ?? "-"}</td>`;
+        }).join("") + "</tr>").join("")
+      : `<tr><td class="empty" colspan="${cols.length}">${opt.empty || "（无）"}</td></tr>`;
+    el.innerHTML = head + "<tbody>" + body + "</tbody>";
+    $$("th", el).forEach((th) => th.onclick = () => {
+      const k = th.dataset.k;
+      if (st.key === k) st.asc = !st.asc; else { st.key = k; st.asc = false; }
+      (opt.rerender || (() => table(el, cols, rows, opt)))();
+    });
+    $$("tbody tr[data-code]", el).forEach((tr) => tr.onclick = () => tr.dataset.code && openStock(tr.dataset.code));
+    return sorted;
+  }
+  function val(r, k, cols) {
+    const c = cols.find((x) => x.k === k);
+    return c && c.sv ? c.sv(r) : r[k];
+  }
+  function cmp(a, b, asc) {
+    const na = a == null || (typeof a === "number" && !isFinite(a));
+    const nb = b == null || (typeof b === "number" && !isFinite(b));
+    if (na && nb) return 0;
+    if (na) return 1;
+    if (nb) return -1;
+    const r = typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "zh");
+    return asc ? r : -r;
+  }
+
+  // 列定义
+  const C = {
+    code: { k: "code", t: "代码", left: true },
+    name: { k: "name", t: "名称", left: true, f: (r) => esc(r.name) },
+    ind: { k: "industry", t: "行业", left: true, f: (r) => esc(r.industry || "-") },
+    price: { k: "price", t: "现价", f: (r) => num(r.price) },
+    chg: { k: "chg", t: "涨跌", f: (r) => pct(r.chg), cls: (r) => updn(r.chg) },
+    amt: { k: "amt20", t: "成交额(亿)", tip: "20日平均成交额", f: (r) => num(r.amt20, 1) },
+    rsi: { k: "rsi", t: "RSI", tip: "日线 RSI(14)", f: (r) => num(r.rsi, 0) },
+    rsi5: { k: "rsi5", t: "5日最低RSI", f: (r) => num(r.rsi5, 0) },
+    wrsi: { k: "wrsi", t: "周RSI", f: (r) => num(r.wrsi, 0) },
+    macd: { k: "macd", t: "MACD", f: (r) => r.macd, cls: (r) => (r.macd === "金叉" ? "up" : r.macd === "死叉" ? "down" : "muted") },
+    trend: { k: "trend", t: "周线", tip: "收盘在20周均线上方且均线向上", f: (r) => (r.trend ? "向上" : "—"), sv: (r) => +r.trend },
+    dist: { k: "ma_dist", t: "距20周线", f: (r) => pct(r.ma_dist, 1), cls: (r) => updn(r.ma_dist) },
+    div: { k: "div", t: "底背离", f: (r) => yes(r.div), sv: (r) => +r.div },
+    vr: { k: "vol_ratio", t: "量比", tip: "今天成交量 / 前5日均量", f: (r) => num(r.vol_ratio) },
+    ret20: { k: "ret20", t: "20日涨幅", f: (r) => pct(r.ret20, 1), cls: (r) => updn(r.ret20) },
+    indr: { k: "ind_rank", t: "行业排名", tip: "所在行业 20 日涨幅的百分位，越高越强", f: (r) => pct(r.ind_rank, 0, false) },
+    rs: { k: "rs", t: "跑赢大盘", f: (r) => yes(r.rs), sv: (r) => +r.rs },
+    margin: { k: "margin5", t: "融资5日", f: (r) => pct(r.margin5, 1), cls: (r) => updn(r.margin5) },
+    flow: { k: "flow", t: "主力净流入(万)", tip: "东方财富估算，仅参考", f: (r) => (isNum(r.flow) ? r.flow.toFixed(0) : "-"), cls: (r) => updn(r.flow) },
+    score: { k: "score", t: "总分", f: (r) => `<b>${r.score}</b>` },
+    stop: { k: "stop", t: "止损价", tip: "现价 - 2×ATR", f: (r) => num(r.price - D.atr_mult * r.atr), sv: (r) => r.price - D.atr_mult * r.atr },
+    sig: { k: "sig", t: "信号", f: (r) => (r.buy ? '<span class="tag up">买入</span>' : r.watch ? '<span class="tag">观察</span>' : ""), sv: (r) => (r.buy ? 2 : r.watch ? 1 : 0) },
+  };
+
+  // ---------------------------------------------------------------- 加载
+  async function load() {
+    try {
+      D = await (await fetch("data/latest.json", { cache: "no-cache" })).json();
+    } catch (e) {
+      $("#meta").textContent = "数据加载失败：" + e;
+      return;
+    }
+    try { BT = await (await fetch("data/backtest.json", { cache: "no-cache" })).json(); } catch (e) { BT = null; }
+    S = D.rows.map((r) => Object.fromEntries(D.cols.map((c, i) => [c, r[i]])));
+    S.forEach((s) => byCode.set(s.code, s));
+    renderHeader();
+    renderSignals();
+    initAll();
+    renderHold();
+  }
+
+  function renderHeader() {
+    const m = D.market;
+    $("#meta").textContent = `更新于 ${D.time}（${D.mode === "close" ? "收盘" : "盘中"}）· 数据日期 ${D.date} · 全市场 ${S.length} 只`;
+    $("#badges").innerHTML =
+      `<span class="badge"><span class="dot" style="background:${m.ok ? css("--up") : css("--down")}"></span>${m.ok ? "▲ " : "▼ "}` +
+      `大盘${m.ok ? "强势" : "弱势"}：沪深300 ${num(m.close)} ${m.ok ? "&gt;" : "&lt;"} 20周线 ${num(m.ma_w)}</span>`;
+    $("#intraday-note").hidden = D.mode !== "intraday";
+  }
+
+  // ---------------------------------------------------------------- 选股信号
+  function renderSignals() {
+    const buy = S.filter((s) => s.buy);
+    const watch = S.filter((s) => s.watch);
+    const filt = S.filter((s) => s.filt).length;
+    const trend = S.filter((s) => s.filt && s.trend).length;
+    $("#tiles").innerHTML = [
+      ["买入信号", buy.length], ["观察名单", watch.length], ["周线向上（已过滤）", trend], ["通过基础过滤", filt],
+    ].map(([l, v]) => `<div class="tile"><div class="v">${v}</div><div class="l">${l}</div></div>`).join("");
+    table($("#buy-table"), [C.code, C.name, C.ind, C.price, C.chg, C.rsi5, C.div, C.vr, C.dist, C.indr, C.rs,
+      C.margin, C.flow, C.score, C.stop], buy, { sortKey: "score", empty: "今天没有买入信号" });
+    table($("#watch-table"), [C.code, C.name, C.ind, C.price, C.chg, C.rsi, C.rsi5, C.div, C.macd, C.dist, C.ret20,
+      C.rs, C.score], watch, { sortKey: "score", empty: "观察名单为空" });
+    const notes = [...(D.notes || [])];
+    if (D.margin_label && D.margin_label !== "-") notes.push("融资余额对比：" + D.margin_label);
+    $("#notes").innerHTML = notes.map((n) => "· " + esc(n)).join("<br>");
+  }
+
+  // ---------------------------------------------------------------- 全市场
+  const AC = [C.code, C.name, C.ind, C.price, C.chg, C.amt, C.rsi, C.wrsi, C.macd, C.trend, C.dist, C.vr, C.ret20,
+    C.indr, C.score, C.sig];
+  let page = 0;
+  const SIZE = 50;
+  function initAll() {
+    const inds = [...new Set(S.map((s) => s.industry).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh"));
+    $("#f-ind").innerHTML += inds.map((i) => `<option>${esc(i)}</option>`).join("");
+    $$("#tab-all .filters input, #tab-all .filters select").forEach((el) =>
+      el.addEventListener("input", () => { page = 0; renderAll(); }));
+    $("#f-reset").onclick = () => {
+      $$("#tab-all .filters input").forEach((el) => (el.type === "checkbox" ? (el.checked = el.id === "f-filt") : (el.value = "")));
+      $("#f-ind").value = "";
+      page = 0;
+      renderAll();
+    };
+    $("#f-csv").onclick = exportCsv;
+    $("#all-table")._sort = { key: "score", asc: false };
+    renderAll();
+  }
+  function filtered() {
+    const q = $("#f-q").value.trim().toLowerCase();
+    const ind = $("#f-ind").value;
+    const rmin = parseFloat($("#f-rmin").value), rmax = parseFloat($("#f-rmax").value);
+    const amt = parseFloat($("#f-amt").value);
+    const ck = (id) => $(id).checked;
+    return S.filter((s) =>
+      (!q || s.code.includes(q) || (s.name || "").toLowerCase().includes(q)) &&
+      (!ind || s.industry === ind) &&
+      (!ck("#f-filt") || s.filt) && (!ck("#f-trend") || s.trend) && (!ck("#f-os") || (isNum(s.rsi5) && s.rsi5 < D.cfg.oversold)) &&
+      (!ck("#f-div") || s.div) && (!ck("#f-gold") || s.macd === "金叉") && (!ck("#f-rs") || s.rs) &&
+      (isNaN(rmin) || (isNum(s.rsi) && s.rsi >= rmin)) && (isNaN(rmax) || (isNum(s.rsi) && s.rsi <= rmax)) &&
+      (isNaN(amt) || (isNum(s.amt20) && s.amt20 >= amt)));
+  }
+  let lastSorted = [];
+  function renderAll() {
+    const rows = filtered();
+    const pages = Math.max(1, Math.ceil(rows.length / SIZE));
+    page = Math.min(page, pages - 1);
+    lastSorted = table($("#all-table"), AC, rows, { page, size: SIZE, rerender: renderAll, empty: "没有符合条件的股票" });
+    $("#all-count").textContent = `符合条件 ${rows.length} 只`;
+    $("#pager").innerHTML = `<button class="ghost" ${page ? "" : "disabled"} data-p="${page - 1}">上一页</button>` +
+      `<span class="sub">${page + 1} / ${pages}</span>` +
+      `<button class="ghost" ${page < pages - 1 ? "" : "disabled"} data-p="${page + 1}">下一页</button>`;
+    $$("#pager button").forEach((b) => b.onclick = () => { page = +b.dataset.p; renderAll(); });
+  }
+  function exportCsv() {
+    const cols = AC.filter((c) => c.k !== "sig");
+    const lines = [cols.map((c) => c.t).join(",")].concat(lastSorted.map((r) =>
+      cols.map((c) => { const v = r[c.k]; return typeof v === "string" ? `"${v.replace(/"/g, '""')}"` : (v ?? ""); }).join(",")));
+    const blob = new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `选股_${D.date}.csv`;
+    a.click();
+  }
+
+  // ---------------------------------------------------------------- K线（腾讯 JSONP，前复权）
+  const kCache = new Map();
+  function normCode(c) {
+    c = String(c).trim().toLowerCase();
+    if (/^(sh|sz|bj)\d{6}$/.test(c)) return c;
+    c = c.replace(/\D/g, "").padStart(6, "0");
+    return ("569".includes(c[0]) ? "sh" : "03".includes(c[0]) ? "sz" : "bj") + c;
+  }
+  function loadKline(code, n = 320) {
+    if (kCache.has(code)) return kCache.get(code);
+    const p = tencentK(code, n).catch(() => thsK(code, n));
+    p.catch(() => kCache.delete(code));
+    kCache.set(code, p);
+    return p;
+  }
+  // 同花顺前复权全历史（JSONP，回调名固定）
+  function thsK(code, n) {
+    return new Promise((resolve, reject) => {
+      const cb = `quotebridge_v6_line_hs_${code.slice(2)}_01_all`;
+      const s = document.createElement("script");
+      const timer = setTimeout(() => { done(); reject(new Error("超时")); }, 10000);
+      const done = () => { clearTimeout(timer); s.remove(); delete window[cb]; };
+      window[cb] = (j) => {
+        try {
+          const pr = j.price.split(",").map(Number), vol = j.volumn.split(","), md = j.dates.split(",");
+          let yrs = [];
+          j.sortYear.forEach(([y, c]) => { for (let i = 0; i < c; i++) yrs.push(y); });
+          yrs = yrs.slice(0, md.length);
+          const pf = +j.priceFactor, out = [];
+          for (let i = Math.max(0, md.length - n); i < md.length; i++) {
+            const lo = pr[4 * i];
+            out.push({ time: `${yrs[i]}-${md[i].slice(0, 2)}-${md[i].slice(2)}`, open: (lo + pr[4 * i + 1]) / pf,
+              high: (lo + pr[4 * i + 2]) / pf, low: lo / pf, close: (lo + pr[4 * i + 3]) / pf, volume: +vol[i] / 100 });
+          }
+          resolve(out);
+        } catch (e) { reject(e); }
+        done();
+      };
+      s.onerror = () => { done(); reject(new Error("K线加载失败")); };
+      s.src = `https://d.10jqka.com.cn/v6/line/hs_${code.slice(2)}/01/all.js`;
+      document.head.appendChild(s);
+    });
+  }
+  function tencentK(code, n) {
+    return new Promise((resolve, reject) => {
+      const v = "kl_" + code + "_" + Date.now();
+      const s = document.createElement("script");
+      s.src = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?_var=${v}&param=${code},day,,,${n},qfq&r=${Math.random()}`;
+      const done = () => { s.remove(); delete window[v]; };
+      s.onload = () => {
+        try {
+          const d = window[v].data[code];
+          const arr = d.qfqday || d.day || [];
+          resolve(arr.map((x) => ({ time: x[0], open: +x[1], close: +x[2], high: +x[3], low: +x[4], volume: +x[5] })));
+        } catch (e) { reject(e); }
+        done();
+      };
+      s.onerror = () => { done(); reject(new Error("K线加载失败")); };
+      document.head.appendChild(s);
+    });
+  }
+
+  // 指标
+  const ema = (a, n) => { const k = 2 / (n + 1); let e; return a.map((x, i) => (e = i ? x * k + e * (1 - k) : x)); };
+  const sma = (a, n) => a.map((_, i) => (i < n - 1 ? null : a.slice(i - n + 1, i + 1).reduce((s, x) => s + x, 0) / n));
+  function rsiArr(c, n = 14) {
+    let up = 0, dn = 0;
+    return c.map((x, i) => {
+      if (!i) return null;
+      const d = x - c[i - 1];
+      up = (up * (n - 1) + Math.max(d, 0)) / n;
+      dn = (dn * (n - 1) + Math.max(-d, 0)) / n;
+      return i < n ? null : dn === 0 ? 100 : 100 - 100 / (1 + up / dn);
+    });
+  }
+
+  // ---------------------------------------------------------------- 图表工具
+  function mkChart(el, extra = {}) {
+    el.innerHTML = "";
+    return LWC.createChart(el, Object.assign({
+      autoSize: true,
+      layout: { background: { type: "solid", color: css("--surface-1") }, textColor: css("--text-secondary"), fontSize: 11 },
+      grid: { vertLines: { color: css("--grid") }, horzLines: { color: css("--grid") } },
+      rightPriceScale: { borderColor: css("--border") },
+      timeScale: { borderColor: css("--border") },
+      crosshair: { mode: 0 },
+      localization: { locale: "zh-CN" },
+    }, extra));
+  }
+  const line = (ch, color, o = {}) => ch.addLineSeries(Object.assign({ color, lineWidth: 2, priceLineVisible: false, lastValueVisible: false }, o));
+  function legend(el, items, ch, fmt) {
+    const draw = (vals) => {
+      el.innerHTML = items.map((it, i) =>
+        `<span><i style="background:${it.color}"></i>${it.name}${vals ? " <b>" + (vals[i] ?? "-") + "</b>" : ""}</span>`).join("");
+    };
+    draw(null);
+    if (ch) ch.subscribeCrosshairMove((p) => {
+      if (!p || !p.time) return draw(null);
+      draw(items.map((it) => { const d = p.seriesData.get(it.s); return d ? fmt(d.value ?? d.close, it) : null; }));
+    });
+  }
+
+  // ---------------------------------------------------------------- 个股详情
+  let dCharts = [];
+  async function openStock(code) {
+    const s = byCode.get(code) || { code };
+    $("#drawer").hidden = false;
+    $("#d-title").textContent = `${s.name || ""} ${code}`;
+    $("#d-sub").textContent = s.industry ? `${s.industry} · 行业排名 ${pct(s.ind_rank, 0, false)}` : "";
+    const kv = s.price ? [
+      ["现价", `<span class="${updn(s.chg)}">${num(s.price)} (${pct(s.chg)})</span>`], ["日RSI", num(s.rsi, 0)],
+      ["周RSI", num(s.wrsi, 0)], ["MACD", s.macd], ["周线趋势", s.trend ? "向上" : "否"],
+      ["距20周线", pct(s.ma_dist, 1)], ["20周均线", num(s.ma_w)], ["ATR(14)", num(s.atr)],
+      ["止损参考", num(s.price - D.atr_mult * s.atr)], ["20日涨幅", pct(s.ret20, 1)], ["量比", num(s.vol_ratio)],
+      ["总分", s.score],
+    ] : [];
+    $("#d-kv").innerHTML = kv.map(([k, v]) => `<div><span>${k}</span>${v}</div>`).join("");
+    dCharts.forEach((c) => c.remove());
+    dCharts = [];
+    $("#d-status").textContent = "K线加载中…";
+    let k;
+    try { k = await loadKline(code); } catch (e) { $("#d-status").textContent = "K线加载失败（腾讯、同花顺接口都没取到），稍后再试。"; return; }
+    if (!k.length) { $("#d-status").textContent = "没有K线数据"; return; }
+    $("#d-status").textContent = "K线为前复权日线（腾讯或同花顺行情）。";
+    const close = k.map((x) => x.close);
+    const t = k.map((x) => x.time);
+    const up = css("--up"), dn = css("--down"), s1 = css("--series-1"), s2 = css("--series-2");
+
+    const ck = mkChart($("#d-k"));
+    const cs = ck.addCandlestickSeries({ upColor: up, downColor: dn, borderUpColor: up, borderDownColor: dn, wickUpColor: up, wickDownColor: dn });
+    cs.setData(k.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
+    const vol = ck.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
+    ck.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+    vol.setData(k.map((x) => ({ time: x.time, value: x.volume, color: (x.close >= x.open ? up : dn) + "66" })));
+    const ma20 = line(ck, s1), ma60 = line(ck, s2);
+    const m20 = sma(close, 20), m60 = sma(close, 60);
+    ma20.setData(t.map((time, i) => ({ time, value: m20[i] })).filter((d) => d.value != null));
+    ma60.setData(t.map((time, i) => ({ time, value: m60[i] })).filter((d) => d.value != null));
+    legend($("#d-legend"), [{ name: "收盘", s: cs, color: up }, { name: "MA20", s: ma20, color: s1 }, { name: "MA60", s: ma60, color: s2 }],
+      ck, (v) => num(v));
+
+    const e26 = ema(close, 26);
+    const dif = ema(close, 12).map((x, i) => x - e26[i]);
+    const dea = ema(dif, 9);
+    const cm = mkChart($("#d-macd"));
+    const hist = cm.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false });
+    hist.setData(t.map((time, i) => ({ time, value: 2 * (dif[i] - dea[i]), color: dif[i] >= dea[i] ? up : dn })));
+    const sd = line(cm, s1), se = line(cm, s2);
+    sd.setData(t.map((time, i) => ({ time, value: dif[i] })));
+    se.setData(t.map((time, i) => ({ time, value: dea[i] })));
+    legend($("#d-legend2"), [{ name: "DIF", s: sd, color: s1 }, { name: "DEA", s: se, color: s2 }], cm, (v) => num(v, 3));
+
+    const r = rsiArr(close);
+    const cr = mkChart($("#d-rsi"));
+    const sr = line(cr, s1);
+    sr.setData(t.map((time, i) => (r[i] == null ? { time } : { time, value: r[i] })));  // 空值用占位点，保证三图对齐
+    [30, 70].forEach((p) => sr.createPriceLine({ price: p, color: css("--text-secondary"), lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: String(p) }));
+    legend($("#d-legend3"), [{ name: "RSI(14)", s: sr, color: s1 }], cr, (v) => num(v, 1));
+
+    dCharts = [ck, cm, cr];
+    // 三个图联动
+    let syncing = false;
+    dCharts.forEach((c) => c.timeScale().subscribeVisibleLogicalRangeChange((rg) => {
+      if (syncing || !rg) return;
+      syncing = true;
+      dCharts.forEach((o) => o !== c && o.timeScale().setVisibleLogicalRange(rg));
+      syncing = false;
+    }));
+    ck.timeScale().setVisibleLogicalRange({ from: k.length - 120, to: k.length + 2 });
+  }
+  function closeDrawer() { $("#drawer").hidden = true; dCharts.forEach((c) => c.remove()); dCharts = []; }
+  $("#d-close").onclick = closeDrawer;
+  $("#drawer").onclick = (e) => { if (e.target.id === "drawer") closeDrawer(); };
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#drawer").hidden) closeDrawer(); });
+
+  // ---------------------------------------------------------------- 持仓（localStorage）
+  const HK = "a-share-holdings";
+  const getH = () => { try { return JSON.parse(localStorage.getItem(HK)) || []; } catch (e) { return []; } };
+  const setH = (h) => localStorage.setItem(HK, JSON.stringify(h));
+  $("#hold-form").onsubmit = (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const code = normCode(f.get("code"));
+    const h = getH().filter((x) => x.code !== code);
+    h.push({ code, cost: parseFloat(f.get("cost")) || null, shares: parseFloat(f.get("shares")) || null, buy_date: f.get("buy_date") || null });
+    setH(h);
+    e.target.reset();
+    renderHold();
+  };
+  $("#hold-export").onclick = () => prompt("复制下面这段文字保存：", JSON.stringify(getH()));
+  $("#hold-import").onclick = () => {
+    const t = prompt("粘贴之前导出的文字：");
+    if (!t) return;
+    try { const h = JSON.parse(t); if (Array.isArray(h)) { setH(h.map((x) => ({ ...x, code: normCode(x.code) }))); renderHold(); } }
+    catch (e) { alert("格式不对"); }
+  };
+
+  async function renderHold() {
+    const hs = getH();
+    const el = $("#hold-table");
+    const cols = [
+      C.code, C.name, C.price, C.chg,
+      { k: "cost", t: "成本", f: (r) => num(r.cost) },
+      { k: "pnl", t: "盈亏", f: (r) => pct(r.pnl), cls: (r) => updn(r.pnl) },
+      { k: "mv", t: "市值", f: (r) => (isNum(r.mv) ? r.mv.toFixed(0) : "-") },
+      C.trend, C.rsi, C.wrsi, C.macd,
+      { k: "stopv", t: "止损价", tip: "max(成本-2×ATR, 买入后最高收盘-2×ATR)", f: (r) => num(r.stopv) },
+      { k: "held", t: "持有天数", f: (r) => r.held ?? "-" },
+      { k: "alerts", t: "提示", left: true, f: (r) => (r.alerts && r.alerts.length ? `<span class="up">${r.alerts.length} 条</span>` : "—") },
+      { k: "del", t: "", f: (r) => `<button class="ghost" data-del="${r.code}">删除</button>` },
+    ];
+    const build = (extra) => hs.map((h) => {
+      const s = byCode.get(h.code) || {};
+      const r = { ...s, ...h, name: s.name || "（无数据）" };
+      if (isNum(s.price) && isNum(h.cost)) r.pnl = s.price / h.cost - 1;
+      if (isNum(s.price) && isNum(h.shares)) r.mv = s.price * h.shares;
+      const x = extra && extra[h.code];
+      const init = isNum(h.cost) && isNum(s.atr) ? h.cost - D.atr_mult * s.atr : null;
+      const trail = x && isNum(x.hi) && isNum(s.atr) ? x.hi - D.atr_mult * s.atr : null;
+      r.stopv = [init, trail].filter(isNum).reduce((a, b) => Math.max(a, b), -Infinity);
+      if (!isFinite(r.stopv)) r.stopv = null;
+      r.held = x ? x.held : null;
+      const a = [];
+      if (isNum(s.price) && isNum(r.stopv) && s.price <= r.stopv) a.push(`跌破止损 ${num(r.stopv)}`);
+      if (s.macd === "死叉") a.push("日线MACD死叉");
+      if (isNum(s.wrsi) && s.wrsi >= D.cfg.weekly_rsi_overbought) a.push(`周RSI ${num(s.wrsi, 0)} 超买`);
+      if (isNum(s.rsi) && s.rsi >= 70) a.push(`日RSI ${num(s.rsi, 0)} 超买（提示）`);
+      if (isNum(s.price) && isNum(s.ma_w) && s.price < s.ma_w) a.push("跌破20周均线");
+      if (isNum(r.held) && isNum(h.cost) && isNum(s.atr) && r.held >= D.cfg.time_stop_days &&
+          s.price - h.cost < D.cfg.time_stop_atr * s.atr) a.push(`持有${r.held}天涨幅不足1×ATR（时间止损）`);
+      r.alerts = a;
+      return r;
+    });
+    const draw = (extra) => {
+      const rows = build(extra);
+      table(el, cols, rows, { empty: "还没有持仓，在上面添加。", rerender: () => draw(extra) });
+      $$("[data-del]", el).forEach((b) => b.onclick = (e) => {
+        e.stopPropagation();
+        setH(getH().filter((x) => x.code !== b.dataset.del));
+        renderHold();
+      });
+      const al = rows.filter((r) => r.alerts.length);
+      $("#hold-alerts").innerHTML = al.map((r) => `<div class="alert"><b>${r.code} ${esc(r.name)}</b>：${r.alerts.join("；")}</div>`).join("");
+    };
+    draw(null);
+    if (!hs.length) return;
+    // 取K线算"买入后最高收盘"和持有天数
+    const extra = {};
+    await Promise.all(hs.map(async (h) => {
+      try {
+        const k = await loadKline(h.code);
+        const since = h.buy_date ? k.filter((x) => x.time >= h.buy_date) : k.slice(-20);
+        extra[h.code] = { hi: since.length ? Math.max(...since.map((x) => x.close)) : null,
+          held: h.buy_date ? k.filter((x) => x.time > h.buy_date).length : null };
+      } catch (e) { /* 忽略 */ }
+    }));
+    draw(extra);
+  }
+
+  // ---------------------------------------------------------------- 大盘与行业
+  let mktDone = false;
+  function renderMarket() {
+    if (mktDone || !D) return;
+    mktDone = true;
+    const m = D.market;
+    $("#mkt-hint").textContent = `沪深300 ${num(m.close)}，20周均线 ${num(m.ma_w)}：${m.ok ? "强势，正常仓位。" : "弱势，建议降低仓位或不开新仓。"}`;
+    const ch = mkChart($("#mkt-chart"));
+    const a = line(ch, css("--series-1")), b = line(ch, css("--series-2"));
+    a.setData(m.series.map(([t, c]) => ({ time: t, value: c })));
+    b.setData(m.series.filter((x) => x[2] != null).map(([t, , v]) => ({ time: t, value: v })));
+    legend($("#mkt-legend"), [{ name: "沪深300", s: a, color: css("--series-1") }, { name: "20周均线", s: b, color: css("--series-2") }],
+      ch, (v) => num(v));
+    ch.timeScale().fitContent();
+
+    const inds = D.industries;
+    const max = Math.max(...inds.map((x) => Math.abs(x.ret20 || 0)), 0.01);
+    const top = Math.ceil(inds.length / 3);
+    $("#ind-bars").innerHTML = inds.map((x, i) => {
+      const v = x.ret20 || 0;
+      const w = (Math.abs(v) / max) * 50;
+      const style = v >= 0 ? `left:50%;width:${w}%;background:${css("--up")}` : `left:${50 - w}%;width:${w}%;background:${css("--down")}`;
+      return `<div class="bar-row" title="${esc(x.name)}：20日涨幅中位数 ${pct(v, 1)}，${x.n} 只" data-ind="${esc(x.name)}">` +
+        `<div>${esc(x.name)}${i < top ? ' <span class="tag">加分</span>' : ""}</div>` +
+        `<div class="bar-track"><div class="axis"></div><div class="bar ${v < 0 ? "neg" : ""}" style="${style}"></div></div>` +
+        `<div class="val ${updn(v)}">${pct(v, 1)}</div></div>`;
+    }).join("");
+    $$("#ind-bars .bar-row").forEach((r) => r.onclick = () => {
+      $("#f-ind").value = r.dataset.ind;
+      page = 0;
+      renderAll();
+      switchTab("all");
+    });
+  }
+
+  // ---------------------------------------------------------------- 回测
+  let btDone = false;
+  function renderBT() {
+    if (btDone) return;
+    btDone = true;
+    if (!BT) { $("#bt-hint").textContent = "还没有回测数据。在 GitHub Actions 运行“回测（手动）”。"; return; }
+    $("#bt-hint").textContent = `${BT.period[0]} ~ ${BT.period[1]}，最多同时持有 ${BT.max_positions} 只，起始净值 1。股票池不含已退市股，结果偏乐观。`;
+    const ch = mkChart($("#bt-chart"));
+    const cols = [["A 不看大盘", "--series-1", 1], ["B 大盘过滤", "--series-2", 2], ["沪深300", "--series-3", 3]];
+    const ss = cols.map(([n, c, i]) => {
+      const s = line(ch, css(c));
+      s.setData(BT.equity.map((r) => ({ time: r[0], value: r[i] })));
+      return { name: n, s, color: css(c) };
+    });
+    legend($("#bt-legend"), ss, ch, (v) => num(v, 3));
+    ch.timeScale().fitContent();
+    table($("#bt-summary"), [
+      { k: "name", t: "方案", left: true }, { k: "总收益", t: "总收益", f: (r) => pct(r["总收益"]), cls: (r) => updn(r["总收益"]) },
+      { k: "年化", t: "年化", f: (r) => pct(r["年化"]) }, { k: "最大回撤", t: "最大回撤", f: (r) => pct(r["最大回撤"]) },
+      { k: "夏普", t: "夏普", f: (r) => num(r["夏普"]) }, { k: "trades", t: "实际交易数", f: (r) => r.trades ?? "-" },
+    ], BT.summary);
+    const gc = [{ k: "k", t: "分组", left: true }, { k: "n", t: "交易数" }, { k: "win", t: "胜率", f: (r) => pct(r.win, 1, false) },
+      { k: "avg", t: "平均收益", f: (r) => pct(r.avg), cls: (r) => updn(r.avg) }];
+    table($("#bt-year"), gc, BT.by_year);
+    table($("#bt-score"), gc, BT.by_score);
+    table($("#bt-mkt"), gc, BT.by_market);
+    table($("#bt-reason"), gc, BT.by_reason);
+  }
+
+  // ---------------------------------------------------------------- 标签页
+  function switchTab(name) {
+    $$(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
+    $$(".tab").forEach((t) => t.classList.toggle("on", t.id === "tab-" + name));
+    if (name === "market") renderMarket();
+    if (name === "bt") renderBT();
+    history.replaceState(null, "", "#" + name);
+  }
+  $$(".tabs button").forEach((b) => b.onclick = () => switchTab(b.dataset.tab));
+
+  load().then(() => { const h = location.hash.slice(1); if (h) switchTab(h); });
+})();
