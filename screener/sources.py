@@ -113,10 +113,10 @@ def universe() -> pd.DataFrame:
     return df.reset_index(drop=True)
 
 
-def sw1_industries() -> pd.DataFrame:
-    """申万一级行业成员：code, industry。"""
+def sw_members(level: int = 1) -> pd.DataFrame:
+    """申万某一级的行业成员：code, name（行业名）。level = 1 / 2 / 3。"""
     raw = _get(SINA_API + "Market_Center.getHQNodes").text
-    nodes = re.findall(r'\["([^"\]]+)","","(sw1_\d+)"\]', raw)
+    nodes = re.findall(r'\["([^"\]]+)","","(sw%d_\d+)"\]' % level, raw)
     nodes = [(json.loads(f'"{n}"'), k) for n, k in nodes]
     out = []
     for name, key in nodes:
@@ -124,11 +124,22 @@ def sw1_industries() -> pd.DataFrame:
             m = sina_node_members(key)
         except Exception:
             continue
-        m["industry"] = name
-        out.append(m[["code", "industry"]])
+        m["name"] = name
+        out.append(m[["code", "name"]])
     if not out:
-        return pd.DataFrame(columns=["code", "industry"])
+        return pd.DataFrame(columns=["code", "name"])
     return pd.concat(out).drop_duplicates("code").reset_index(drop=True)
+
+
+def sw1_industries() -> pd.DataFrame:
+    """申万一级 + 二级：code, industry（一级）, sw2（二级）。"""
+    one = sw_members(1).rename(columns={"name": "industry"})
+    try:
+        two = sw_members(2).rename(columns={"name": "sw2"})
+        one = one.merge(two, on="code", how="left")
+    except Exception:
+        one["sw2"] = None
+    return one
 
 
 # ---------------------------------------------------------------- 实时行情（腾讯）
@@ -162,6 +173,7 @@ def quotes(codes: list[str], batch: int = 60) -> pd.DataFrame:
                 "high": num(33), "low": num(34), "volume": num(36), "amount": num(37) * 1e4,
                 "ts": f[30], "limit_up": num(47), "limit_down": num(48),
                 "float_mv": num(44) * 1e8, "float_shares": num(72) if len(f) > 72 else float("nan"),
+                "total_shares": num(73) if len(f) > 73 else float("nan"),
             })
         return rows
 

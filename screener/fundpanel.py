@@ -187,3 +187,23 @@ def latest_info(cfg: dict) -> pd.DataFrame:
     q["rev_yoy"] = (q["rev_q"] / r4 - 1).where(r4 > 0)
     last = q.sort_values("period").groupby("code").tail(1).set_index("code")
     return last[["period", "dedt_q", "dedt_yoy", "rev_yoy", "loss_streak", "prior_losses", "gw_ratio", "turnaround"]]
+
+
+def pe_inputs(dates, codes, cfg: dict, live: bool = False) -> dict:
+    """PE(TTM) 需要的：近 4 季归母净利润合计（np_ttm）、最新一季扣非同比变化（dedt_yoy），按可用日对齐成宽表。"""
+    fin = _read("fin_q")
+    if fin.empty:
+        e = pd.DataFrame(index=dates, columns=codes, dtype=float)
+        return {"np_ttm": e, "dedt_yoy": e}
+    dates = pd.DatetimeIndex(dates)
+    q = fin.sort_values(["code", "period"]).dropna(subset=["np_q"]).copy()
+    g = q.groupby("code")
+    q["np_ttm"] = g["np_q"].transform(lambda s: s.rolling(4, min_periods=4).sum())
+    # 4 个季度必须连续（中间缺季度就不算）
+    q["span"] = g["period"].transform(lambda s: (s - s.shift(3)).dt.days)
+    q.loc[q["span"] > 300, "np_ttm"] = np.nan
+    q["dedt_yoy"] = q["dedt_q"] - g["dedt_q"].shift(4)
+    q["avail"] = q["period"].map(avail_date)
+    if live:
+        q["avail"] = q["avail"].where(q["avail"] <= dates[-1], dates[-1])
+    return {"np_ttm": _asof_wide(q, "np_ttm", dates, codes), "dedt_yoy": _asof_wide(q, "dedt_yoy", dates, codes)}
