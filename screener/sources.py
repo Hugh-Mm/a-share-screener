@@ -1,0 +1,343 @@
+"""数据源：腾讯行情 / K线，新浪股票列表与申万行业，上交所/深交所融资融券，东方财富资金流。
+
+所有函数失败时抛出异常或返回空结果，由调用方决定是否跳过。
+"""
+from __future__ import annotations
+
+import json
+import re
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta, timezone
+
+import pandas as pd
+import requests
+
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"}
+
+_session = requests.Session()
+_session.headers.update(UA)
+
+
+_lock = threading.Lock()
+_next_slot: dict[str, float] = {}
+# 每个域名两次请求的最小间隔（秒）。腾讯K线接口请求太快会被防火墙拦截（返回 501），所以限速。
+RATE = {"web.ifzq.gtimg.cn": 0.2, "qt.gtimg.cn": 0.1, "d.10jqka.com.cn": 0.12}
+WAF_WAIT = 90  # 被拦截后等待秒数
+
+
+def _throttle(url: str) -> None:
+    host = url.split("/")[2]
+    gap = RATE.get(host)
+    if not gap:
+        return
+    with _lock:
+        now = time.monotonic()
+        slot = max(now, _next_slot.get(host, 0.0))
+        _next_slot[host] = slot + gap
+    if slot > now:
+        time.sleep(slot - now)
+
+
+def _get(url: str, *, headers: dict | None = None, timeout: float = 15, retries: int = 3) -> requests.Response:
+    last = None
+    for i in range(retries):
+        _throttle(url)
+        try:
+            r = _session.get(url, headers=headers, timeout=timeout)
+            if r.status_code == 200:
+                return r
+            last = RuntimeError(f"HTTP {r.status_code} {url}")
+            if r.status_code == 501 and "waf" in r.text[:500]:     # 被防火墙拦截：整体暂停
+                host = url.split("/")[2]
+                with _lock:
+                    _next_slot[host] = max(_next_slot.get(host, 0.0), time.monotonic() + WAF_WAIT)
+                print(f"[限流] {host} 被拦截，暂停 {WAF_WAIT} 秒", flush=True)
+                continue
+        except requests.RequestException as e:  # 网络错误重试
+            last = e
+        time.sleep(1.5 * (i + 1))
+    raise last  # type: ignore[misc]
+
+
+# ---------------------------------------------------------------- 代码工具
+
+def norm_code(code: str | int) -> str:
+    """'600519' -> 'sh600519'；已带前缀的原样返回。"""
+    s = str(code).strip().lower()
+    if s[:2] in ("sh", "sz", "bj"):
+        return s
+    s = s.zfill(6)
+    if s[0] in "569":
+        return "sh" + s
+    if s[0] in "03":
+        return "sz" + s
+    return "bj" + s
+
+
+def limit_pct(code: str, name: str = "") -> float:
+    """涨跌停幅度（近似）：科创板/创业板 20%，ST 5%，其余 10%。"""
+    if "ST" in name.upper():
+        return 0.05
+    c = code[2:]
+    if c.startswith(("688", "689", "300", "301")):
+        return 0.20
+    return 0.10
+
+
+# ---------------------------------------------------------------- 股票列表（新浪）
+
+SINA_API = "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/"
+
+
+def sina_node_members(node: str, page_size: int = 100) -> pd.DataFrame:
+    """返回某个新浪节点（如 hs_a、sw1_770000）的全部成员：code, name。"""
+    cnt = int(json.loads(_get(SINA_API + f"Market_Center.getHQNodeStockCount?node={node}").text))
+    pages = (cnt + page_size - 1) // page_size
+    rows = []
+    for p in range(1, pages + 1):
+        url = (SINA_API + f"Market_Center.getHQNodeData?page={p}&num={page_size}"
+               f"&sort=symbol&asc=1&node={node}")
+        data = json.loads(_get(url).text or "[]")
+        rows.extend({"code": d["symbol"], "name": d["name"]} for d in data)
+        time.sleep(0.2)
+    return pd.DataFrame(rows).drop_duplicates("code")
+
+
+def universe() -> pd.DataFrame:
+    """沪深A股列表（不含北交所）。"""
+    df = sina_node_members("hs_a")
+    df = df[df["code"].str[:2].isin(["sh", "sz"])]
+    return df.reset_index(drop=True)
+
+
+def sw1_industries() -> pd.DataFrame:
+    """申万一级行业成员：code, industry。"""
+    raw = _get(SINA_API + "Market_Center.getHQNodes").text
+    nodes = re.findall(r'\["([^"\]]+)","","(sw1_\d+)"\]', raw)
+    nodes = [(json.loads(f'"{n}"'), k) for n, k in nodes]
+    out = []
+    for name, key in nodes:
+        try:
+            m = sina_node_members(key)
+        except Exception:
+            continue
+        m["industry"] = name
+        out.append(m[["code", "industry"]])
+    if not out:
+        return pd.DataFrame(columns=["code", "industry"])
+    return pd.concat(out).drop_duplicates("code").reset_index(drop=True)
+
+
+# ---------------------------------------------------------------- 实时行情（腾讯）
+
+def quotes(codes: list[str], batch: int = 60) -> pd.DataFrame:
+    """腾讯实时行情。返回原始（不复权）价格。
+
+    列：code, name, price, prev_close, open, high, low, volume(手), amount(元),
+        ts(行情时间), limit_up, limit_down
+    """
+    def one(chunk: list[str]) -> list[dict]:
+        r = _get("https://qt.gtimg.cn/q=" + ",".join(chunk))
+        text = r.content.decode("gbk", errors="ignore")
+        rows = []
+        for line in text.split(";"):
+            if '="' not in line:
+                continue
+            key, body = line.split('="', 1)
+            f = body.strip().rstrip('"').split("~")
+            if len(f) < 49:
+                continue
+            code = key.strip().split("v_")[-1]
+
+            def num(i):
+                try:
+                    return float(f[i])
+                except (ValueError, IndexError):
+                    return float("nan")
+            rows.append({
+                "code": code, "name": f[1], "price": num(3), "prev_close": num(4), "open": num(5),
+                "high": num(33), "low": num(34), "volume": num(36), "amount": num(37) * 1e4,
+                "ts": f[30], "limit_up": num(47), "limit_down": num(48),
+            })
+        return rows
+
+    chunks = [codes[i:i + batch] for i in range(0, len(codes), batch)]
+    rows: list[dict] = []
+    with ThreadPoolExecutor(4) as ex:
+        for res in ex.map(one, chunks):
+            rows.extend(res)
+    df = pd.DataFrame(rows)
+    if df.empty:
+        return df
+    df["dt"] = pd.to_datetime(df["ts"], format="%Y%m%d%H%M%S", errors="coerce")
+    return df
+
+
+# ---------------------------------------------------------------- 日K线（腾讯）
+
+KLINE = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={code},day,{start},{end},{n},{fq}"
+
+
+def _kline(code: str, start: str, end: str, n: int, fq: str) -> pd.DataFrame:
+    r = _get(KLINE.format(code=code, start=start, end=end, n=n, fq=fq), retries=6)
+    d = r.json().get("data", {})
+    d = d.get(code) if isinstance(d, dict) else None
+    if not d:
+        return pd.DataFrame()
+    rows = d.get(f"{fq}day") or d.get("day") or []
+    rows = [x[:6] for x in rows]
+    df = pd.DataFrame(rows, columns=["date", "open", "close", "high", "low", "volume"])
+    if df.empty:
+        return df
+    df["date"] = pd.to_datetime(df["date"])
+    for c in ["open", "close", "high", "low", "volume"]:
+        df[c] = df[c].astype(float)
+    return df
+
+
+def hfq_history(code: str, start: str = "2016-01-01", end: str | None = None) -> pd.DataFrame:
+    """后复权日K线。接口每次最多 640 根，从最近往前按 2.5 年一段取；
+    某段开头明显晚于该段起点（说明股票是这段时间才上市的）就不再往前取。"""
+    end = end or date.today().isoformat()
+    s_all = pd.Timestamp(start)
+    e = pd.Timestamp(end)
+    parts = []
+    while e >= s_all:
+        s = max(e - pd.DateOffset(months=30) + pd.Timedelta(days=1), s_all)
+        p = _kline(code, s.date().isoformat(), e.date().isoformat(), 640, "hfq")
+        if not p.empty:
+            parts.append(p)
+        if p.empty or p["date"].iloc[0] > s + pd.Timedelta(days=30):
+            break
+        e = s - pd.Timedelta(days=1)
+    if not parts:
+        return pd.DataFrame()
+    return pd.concat(parts).drop_duplicates("date").sort_values("date").reset_index(drop=True)
+
+
+def ths_hfq_history(code: str, start: str = "2016-01-01") -> pd.DataFrame:
+    """同花顺后复权全部历史（一次请求）。和腾讯后复权数值一致；成交量换算成"手"。"""
+    return ths_kline(f"hs_{code[2:]}", "02", start)
+
+
+def index_history(start: str = "2016-01-01") -> pd.DataFrame:
+    """沪深300 日线（同花顺，失败时用腾讯）。"""
+    try:
+        df = ths_kline("zs_1B0300", "00", start)
+        if not df.empty:
+            return df
+    except Exception:
+        pass
+    parts = [raw_history("sh000300", n=2000, start=start, end="2019-12-31"),
+             raw_history("sh000300", n=2000, start="2020-01-01", end=date.today().isoformat())]
+    return pd.concat(parts).drop_duplicates("date").sort_values("date").reset_index(drop=True)
+
+
+def ths_kline(ths_code: str, fq: str, start: str = "2016-01-01") -> pd.DataFrame:
+    """同花顺日K线全部历史。fq: 00 不复权，02 后复权。"""
+    url = f"https://d.10jqka.com.cn/v6/line/{ths_code}/{fq}/all.js"
+    r = _get(url, headers={"Referer": "http://stockpage.10jqka.com.cn/"}, retries=8)
+    s = r.text
+    j = json.loads(s[s.index("(") + 1: s.rindex(")")])
+    if not j.get("price"):
+        return pd.DataFrame()
+    pr = [int(x) for x in j["price"].split(",")]
+    vol = j["volumn"].split(",")
+    mmdd = j["dates"].split(",")
+    years = [y for y, n in j["sortYear"] for _ in range(n)]
+    pf = float(j["priceFactor"])
+    n = len(mmdd)
+    if len(years) > n:          # 年份计数有时比数据多 1（最后一年），从末尾截掉
+        years = years[:n]
+    if not (len(pr) == 4 * n and len(vol) == n and len(years) == n):
+        raise ValueError(f"同花顺数据长度不一致 {ths_code}")
+    dates = pd.to_datetime([f"{y}{d}" for y, d in zip(years, mmdd)], format="%Y%m%d")
+    if not dates.is_monotonic_increasing:
+        raise ValueError(f"同花顺日期不连续 {ths_code}")
+    df = pd.DataFrame({
+        "date": dates,
+        "low": pr[0::4], "open": pr[1::4], "high": pr[2::4], "close": pr[3::4],
+        "volume": pd.to_numeric(vol, errors="coerce") / 100,
+    })
+    for c in ("open", "high", "close"):
+        df[c] = df["low"] + df[c]
+    for c in ("low", "open", "high", "close"):
+        df[c] = df[c] / pf
+    df = df[df["date"] >= pd.Timestamp(start)]
+    return df[["date", "open", "close", "high", "low", "volume"]].reset_index(drop=True)
+
+
+def raw_history(code: str, n: int = 640, start: str = "", end: str = "") -> pd.DataFrame:
+    """不复权日K线（指数也用这个）。"""
+    return _kline(code, start, end, n, "")
+
+
+# ---------------------------------------------------------------- 融资融券（上交所 / 深交所）
+
+def sse_margin(day: date) -> pd.DataFrame:
+    """上交所某日融资融券明细：code, rzye(融资余额)。"""
+    data: list[dict] = []
+    page, pages = 1, 1
+    while page <= pages:
+        url = ("https://query.sse.com.cn/marketdata/tradedata/queryMargin.do?isPagination=true"
+               f"&tabType=mxtype&detailsDate={day:%Y%m%d}&stockCode=&beginDate=&endDate="
+               f"&pageHelp.pageSize=1000&pageHelp.pageNo={page}&pageHelp.beginPage={page}"
+               f"&pageHelp.cacheSize=1&pageHelp.endPage={page}")
+        ph = _get(url, headers={"Referer": "https://www.sse.com.cn/"}).json()["pageHelp"]
+        data.extend(ph["data"] or [])
+        pages = int(ph.get("pageCount") or 1)
+        page += 1
+    return pd.DataFrame({"code": ["sh" + d["stockCode"] for d in data],
+                         "rzye": [float(d["rzye"] or 0) for d in data]})
+
+
+def szse_margin(day: date) -> pd.DataFrame:
+    """深交所某日融资融券明细：code, rzye。"""
+    rows = []
+    page = 1
+    while True:
+        url = ("https://www.szse.cn/api/report/ShowReport/data?SHOWTYPE=JSON&CATALOGID=1837_xxpl"
+               f"&TABKEY=tab2&txtDate={day:%Y-%m-%d}&PAGENO={page}")
+        js = _get(url, timeout=10, retries=2).json()
+        tab = next((t for t in js if t.get("metadata", {}).get("tabkey") == "tab2"), None)
+        if not tab or not tab.get("data"):
+            break
+        for d in tab["data"]:
+            code = re.sub(r"<.*?>", "", str(d.get("zqdm", "")))
+            val = str(d.get("jrrzye", "0")).replace(",", "")
+            try:
+                rows.append({"code": "sz" + code, "rzye": float(val) * 1e4})
+            except ValueError:
+                pass
+        pagecount = tab["metadata"].get("pagecount", 1)
+        if page >= pagecount:
+            break
+        page += 1
+        time.sleep(0.2)
+    return pd.DataFrame(rows, columns=["code", "rzye"])
+
+
+# ---------------------------------------------------------------- 资金流（东方财富，仅作参考）
+
+def eastmoney_flow(code: str, days: int = 5) -> float | None:
+    """最近 days 天主力净流入合计（元）。失败返回 None。"""
+    secid = ("1." if code.startswith("sh") else "0.") + code[2:]
+    for host in ("push2his.eastmoney.com", "push2.eastmoney.com"):
+        url = (f"https://{host}/api/qt/stock/fflow/daykline/get?lmt={days}&klt=101"
+               f"&secid={secid}&fields1=f1,f2,f3,f7&fields2=f51,f52,f53,f54,f55,f56")
+        try:
+            js = _get(url, timeout=8, retries=1).json()
+            kl = (js.get("data") or {}).get("klines") or []
+            if kl:
+                return sum(float(x.split(",")[1]) for x in kl)
+        except Exception:
+            continue
+    return None
+
+
+def now_bj() -> datetime:
+    """北京时间（不依赖机器时区）。"""
+    return datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=8)

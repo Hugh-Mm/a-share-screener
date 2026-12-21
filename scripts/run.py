@@ -1,0 +1,391 @@
+"""每小时运行一次：拉实时行情 → 计算指标 → 选股 + 检查持仓 → 写报告。
+
+收盘后（15:00 以后）那一次还会把当天日线存进 data/，并更新股票列表、复权因子、行业。
+非交易日、非交易时段直接退出，不请求数据。
+
+用法：
+    python scripts/run.py            # 自动判断盘中 / 收盘
+    python scripts/run.py --force    # 忽略时间检查（测试用）
+"""
+from __future__ import annotations
+
+import argparse
+import subprocess
+import sys
+import tempfile
+from datetime import time as dtime
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from screener import sources, store, strategy  # noqa: E402
+
+REPORTS = ROOT / "reports"
+
+
+def load_cfg() -> dict:
+    return yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+
+
+def load_holdings() -> tuple[list[dict], float | None]:
+    p = ROOT / "holdings.yaml"
+    if not p.exists():
+        return [], None
+    y = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    hs = []
+    for h in y.get("holdings") or []:
+        if not h or not h.get("code"):
+            continue
+        h = dict(h)
+        h["code"] = sources.norm_code(h["code"])
+        hs.append(h)
+    return hs, y.get("capital")
+
+
+# ------------------------------------------------------------------ 当天K线
+
+def today_bars(q: pd.DataFrame, factors: pd.DataFrame, today: pd.Timestamp):
+    """把实时行情（不复权）换算成后复权K线；顺便算出新的复权因子（处理今天除权的股票）。"""
+    f = factors.set_index("code")
+    qt = q[(q["volume"] > 0) & (q["price"] > 0)].set_index("code")
+    qt = qt[qt.index.isin(f.index)]
+    f = f.reindex(qt.index)
+    last_raw = f["raw_close"]
+    fac = f["factor"].copy()
+    exright = (pd.to_datetime(f["last_date"]) < today) & \
+        ((qt["prev_close"] - last_raw).abs() / last_raw > 0.0005)
+    fac[exright] = fac[exright] * last_raw[exright] / qt.loc[exright, "prev_close"]
+    bars = pd.DataFrame({
+        "date": today, "code": qt.index,
+        "open": (qt["open"] * fac).values, "high": (qt["high"] * fac).values,
+        "low": (qt["low"] * fac).values, "close": (qt["price"] * fac).values,
+        "volume": qt["volume"].values,
+    })
+    new_fac = pd.DataFrame({"code": qt.index, "factor": fac.values, "raw_close": qt["price"].values,
+                            "last_date": today})
+    return bars, new_fac, int(exright.sum())
+
+
+# ------------------------------------------------------------------ 融资余额 / 资金流（只查候选股）
+
+def margin_change(dates: list[pd.Timestamp], days: int) -> tuple[pd.Series, str]:
+    """最近一个有数据的交易日 vs 往前 days 个交易日的融资余额变化率。"""
+    dead = set()   # 本次运行中已经失败过的接口不再重试
+
+    def fetch(d):
+        parts = []
+        for fn in (sources.sse_margin, sources.szse_margin):
+            if fn in dead:
+                continue
+            try:
+                parts.append(fn(d.date()))
+            except Exception:
+                dead.add(fn)
+        parts = [p for p in parts if not p.empty]
+        return pd.concat(parts).set_index("code")["rzye"] if parts else pd.Series(dtype=float)
+
+    for i in range(1, 4):
+        if len(dates) < i + days:
+            break
+        d1, d0 = dates[-i], dates[-i - days]
+        a = fetch(d1)
+        if a.empty:
+            continue
+        b = fetch(d0)
+        if b.empty:
+            continue
+        return (a / b.reindex(a.index) - 1).dropna(), f"{d0:%m-%d}→{d1:%m-%d}"
+    return pd.Series(dtype=float), "无数据"
+
+
+# ------------------------------------------------------------------ 报告
+
+def fmt(x, nd=2, pct=False):
+    if x is None or (isinstance(x, float) and np.isnan(x)):
+        return "-"
+    return f"{x * 100:.{nd}f}%" if pct else f"{x:.{nd}f}"
+
+
+def md_table(rows: list[dict]) -> str:
+    if not rows:
+        return "（无）\n"
+    cols = list(rows[0].keys())
+    out = ["| " + " | ".join(cols) + " |", "| " + " | ".join("---" for _ in cols) + " |"]
+    out += ["| " + " | ".join(str(r[c]) for c in cols) + " |" for r in rows]
+    return "\n".join(out) + "\n"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--force", action="store_true")
+    ap.add_argument("--no-save", action="store_true", help="收盘模式也不写 data/（测试用）")
+    args = ap.parse_args()
+
+    cfg = load_cfg()
+    now = sources.now_bj()
+    today = pd.Timestamp(now.date())
+    if not args.force and (now.weekday() >= 5 or not (dtime(9, 25) <= now.time() <= dtime(18, 0))):
+        print(f"{now:%Y-%m-%d %H:%M} 非交易时段，跳过")
+        return 0
+    mode = "close" if now.time() >= dtime(15, 0) else "intraday"
+
+    uni = store.read_meta("universe")
+    factors = store.read_meta("factors")
+    industry = store.read_meta("industry")
+    idx_hist = store.read_meta("index")
+    holdings, capital = load_holdings()
+    hold_codes = [h["code"] for h in holdings]
+    index_code = cfg["market"]["index"]
+
+    codes = sorted(set(uni["code"]) | set(hold_codes))
+    q = sources.quotes(codes + [index_code])
+    if q.empty:
+        print("行情请求失败")
+        return 1
+    q_today = q[q["dt"].dt.normalize() == today]
+    if len(q_today) < 0.5 * len(q):
+        print(f"{today.date()} 不是交易日（行情日期不是今天），跳过")
+        return 0
+    names = q.set_index("code")["name"]
+
+    # ---- 补漏：如果之前某个交易日收盘那次没跑成，先把缺的日线补上
+    try:
+        recent = sources.index_history((today - pd.Timedelta(days=30)).date().isoformat())
+        recent = recent[recent["date"] < today]
+        if not recent.empty:
+            ih = idx_hist.copy()
+            ih["date"] = pd.to_datetime(ih["date"])
+            idx_hist = (pd.concat([ih, recent]).drop_duplicates("date", keep="last")
+                        .sort_values("date").reset_index(drop=True))
+            stored_last = pd.to_datetime(factors["last_date"]).max()
+            missing = [d for d in recent["date"] if d > stored_last]
+            if missing and not args.no_save:
+                print("补下载缺失交易日：", [f"{d:%Y-%m-%d}" for d in missing])
+                start = (missing[0] - pd.Timedelta(days=3)).date().isoformat()
+                with tempfile.TemporaryDirectory() as tmp:
+                    subprocess.run([sys.executable, str(ROOT / "scripts" / "backfill.py"), "--start", start,
+                                    "--cache", tmp, "--codes", *sorted(factors["code"])], check=False)
+                factors = store.read_meta("factors")
+                store.write_meta("index", idx_hist)
+    except Exception as e:
+        print("补漏检查失败：", e)
+
+    # ---- 历史 + 今天
+    bars, new_fac, n_ex = today_bars(q_today[q_today["code"] != index_code], factors, today)
+    hist = store.load_daily(today - pd.Timedelta(days=620))
+    hist = hist[hist["date"] < today]
+    df = pd.concat([hist, bars], ignore_index=True)
+    w = strategy.to_wide(df)
+
+    iq = q_today[q_today["code"] == index_code]
+    idx_close = idx_hist.set_index("date")["close"].astype(float)
+    idx_close = idx_close[idx_close.index < today]
+    if not iq.empty:
+        idx_close.loc[today] = float(iq["price"].iloc[0])
+    idx_close = idx_close.sort_index()
+
+    fac_now = new_fac.set_index("code")["factor"].combine_first(factors.set_index("code")["factor"])
+
+    cf = w["close"].ffill()
+    ret20 = (cf / cf.shift(20) - 1).tail(3)
+    ind_map = industry.set_index("code")["industry"] if not industry.empty else pd.Series(dtype=str)
+    ind_rank = strategy.industry_rank(ret20, ind_map)
+
+    res = strategy.compute(w, names=names, factor=fac_now, idx_close=idx_close, cfg=cfg, ind_rank=ind_rank)
+    mkt = strategy.market_state(idx_close, cfg["market"]["weekly_ma"]).iloc[-1]
+    last = w["close"].index[-1]
+
+    def at(name, code):
+        fr = res[name]
+        return fr.at[last, code] if code in fr.columns else np.nan
+
+    mult = cfg["exit"]["atr_mult"]
+    qi = q.set_index("code")
+    dates = list(w["close"].index[w["close"].index < today])
+
+    # ---- 候选
+    buy_codes = [c for c in res["buy"].columns if bool(res["buy"].at[last, c])]
+    watch_codes = [c for c in res["watch"].columns if bool(res["watch"].at[last, c])]
+    notes = []
+    if not bool(mkt["ok"]) and cfg["market"]["weak_action"] == "block":
+        notes.append("大盘弱势且设置为 block：不出买入信号。")
+        buy_codes = []
+
+    extra_codes = list(dict.fromkeys(buy_codes + hold_codes))
+    mchg, mlabel = (margin_change(dates, cfg["score"]["margin_days"]) if extra_codes
+                    else (pd.Series(dtype=float), "-"))
+    flows = {}
+    for c in extra_codes[:60]:
+        flows[c] = sources.eastmoney_flow(c, cfg["score"]["flow_days"])
+    if extra_codes and all(v is None for v in flows.values()):
+        notes.append("东方财富资金流接口这次没取到数据，资金流不计分。")
+    if extra_codes and mchg.empty:
+        notes.append("融资余额这次没取到数据，不计分。")
+
+    def raw(x, code):
+        return x / fac_now.get(code, np.nan)
+
+    buy_rows = []
+    for c in buy_codes:
+        p = qi.at[c, "price"]
+        atr_raw = raw(at("atr", c), c)
+        m = mchg.get(c, np.nan)
+        fl = flows.get(c)
+        score = int(at("score", c)) + int(m > 0 if not np.isnan(m) else 0) + int((fl or 0) > 0)
+        stop = p - mult * atr_raw
+        sh = ""
+        if capital and atr_raw > 0:
+            sh = int(capital * cfg["risk"]["risk_per_trade"] / (mult * atr_raw) // 100 * 100)
+        buy_rows.append({
+            "_s": score, "代码": c, "名称": names.get(c, ""), "现价": fmt(p),
+            "涨跌": fmt(qi.at[c, "price"] / qi.at[c, "prev_close"] - 1, 2, True),
+            "5日最低RSI": fmt(res["rsi"][c].tail(5).min(), 1), "底背离": "是" if at("div", c) else "",
+            "量比": fmt(w["volume"].at[last, c] / at("vol_ma", c), 2),
+            "距20周线": fmt(w["close"].at[last, c] / at("ma_w", c) - 1, 1, True),
+            "行业": ind_map.get(c, "-"), "行业排名": fmt(at("ind_rank", c), 0, True),
+            "跑赢大盘": "是" if at("rs_ok", c) else "",
+            "融资5日": fmt(m, 1, True), "主力净流入(万)": fmt(fl / 1e4, 0) if fl is not None else "-",
+            "总分": score, "止损价": fmt(stop), **({"建议股数": sh} if capital else {}),
+        })
+    buy_rows.sort(key=lambda r: -r["_s"])
+    for r in buy_rows:
+        r.pop("_s")
+
+    watch_rows = []
+    for c in watch_codes:
+        watch_rows.append({
+            "_s": (int(at("score", c)), at("ret20", c)), "代码": c, "名称": names.get(c, ""),
+            "现价": fmt(qi.at[c, "price"]), "5日最低RSI": fmt(res["rsi"][c].tail(5).min(), 1),
+            "底背离": "是" if at("div", c) else "", "DIF-DEA": fmt(at("dif", c) - at("dea", c), 3),
+            "行业": ind_map.get(c, "-"), "跑赢大盘": "是" if at("rs_ok", c) else "",
+        })
+    watch_rows.sort(key=lambda r: (-r["_s"][0], -(r["_s"][1] if not np.isnan(r["_s"][1]) else -9)))
+    watch_rows = watch_rows[:30]
+    for r in watch_rows:
+        r.pop("_s")
+
+    # ---- 持仓股
+    hold_rows, alerts = [], []
+    for h in holdings:
+        c = h["code"]
+        nm = names.get(c, "")
+        if c not in w["close"].columns or c not in qi.index:
+            hold_rows.append({"代码": c, "名称": nm, "现价": "无数据"})
+            continue
+        p = float(qi.at[c, "price"])
+        atr_raw = raw(at("atr", c), c)
+        cost = h.get("cost")
+        buy_date = pd.Timestamp(h["buy_date"]) if h.get("buy_date") else None
+        series = w["close"][c].dropna()
+        since = series[series.index >= buy_date] if buy_date is not None else series.tail(20)
+        hi = raw(since.max(), c) if len(since) else p
+        trail = hi - mult * atr_raw
+        init = cost - mult * atr_raw if cost else np.nan
+        stop = np.nanmax([trail, init])
+        held = int((series.index > buy_date).sum()) if buy_date is not None else None
+        msgs = []
+        if p <= stop:
+            msgs.append(f"跌破止损 {stop:.2f}")
+        if at("death", c):
+            msgs.append("日线MACD死叉")
+        if at("wrsi", c) >= cfg["exit"]["weekly_rsi_overbought"]:
+            msgs.append(f"周RSI {at('wrsi', c):.0f} 超买")
+        if at("rsi", c) >= cfg["exit"]["daily_rsi_overbought"]:
+            msgs.append(f"日RSI {at('rsi', c):.0f} 超买（提示）")
+        if not (w["close"].at[last, c] > at("ma_w", c)):
+            msgs.append("跌破20周均线")
+        if held is not None and cost and held >= cfg["exit"]["time_stop_days"] and \
+                p - cost < cfg["exit"]["time_stop_atr"] * atr_raw:
+            msgs.append(f"持有{held}天涨幅不足1×ATR（时间止损）")
+        if msgs:
+            alerts.append(f"- **{c} {nm}**：" + "；".join(msgs))
+        macd_state = "金叉" if at("dif", c) > at("dea", c) else "死叉"
+        hold_rows.append({
+            "代码": c, "名称": nm, "现价": fmt(p), "涨跌": fmt(p / qi.at[c, "prev_close"] - 1, 2, True),
+            "成本": fmt(cost) if cost else "-", "盈亏": fmt(p / cost - 1, 2, True) if cost else "-",
+            "市值": fmt(p * h["shares"], 0) if h.get("shares") else "-",
+            "周线趋势": "向上" if at("trend", c) else "否", "日RSI": fmt(at("rsi", c), 0),
+            "周RSI": fmt(at("wrsi", c), 0), "MACD": macd_state, "止损价": fmt(stop),
+            "行业": ind_map.get(c, "-"), "行业排名": fmt(at("ind_rank", c), 0, True),
+            "融资5日": fmt(mchg.get(c, np.nan), 1, True),
+            "主力净流入(万)": fmt(flows[c] / 1e4, 0) if flows.get(c) is not None else "-",
+        })
+
+    # ---- 写报告
+    label = "收盘" if mode == "close" else "盘中"
+    lines = [f"# A股选股报告 {now:%Y-%m-%d %H:%M}（{label}）", ""]
+    lines.append(f"**大盘**：沪深300 {mkt['close']:.2f}，20周均线 {mkt['ma_w']:.2f}，"
+                 + ("**强势**（正常仓位）" if mkt["ok"] else "**弱势**（建议降低仓位或不开新仓）"))
+    lines.append("")
+    if mode == "intraday":
+        lines.append("> 盘中数据：今天的K线还没走完，信号到收盘可能变化。")
+        lines.append("")
+    lines += ["## 持仓股", ""]
+    if holdings:
+        lines.append(md_table(hold_rows))
+        lines += ["**提示**", ""] + (alerts or ["- 无"]) + [""]
+    else:
+        lines += ["还没有填写持仓，编辑 `holdings.yaml` 后自动出现。", ""]
+    lines += [f"## 买入信号（{len(buy_rows)} 只）", "",
+              "条件：周线向上 + 近5日RSI<30或底背离 + 今天MACD金叉 + 放量。按总分排序。", "",
+              md_table(buy_rows),
+              f"融资余额对比：{mlabel}", "",
+              f"## 观察名单（等待金叉，前 {len(watch_rows)} 只）", "", md_table(watch_rows)]
+    lines += ["## 说明", "",
+              f"- 全市场 {len(codes)} 只，今天有成交 {len(bars)} 只，今天除权 {n_ex} 只。",
+              "- 止损价 = 现价（持仓用最高收盘）- 2×ATR；持仓另与 成本-2×ATR 取较高者。",
+              "- 资金流来自东方财富按单笔大小的估算，仅作参考。"] + [f"- {n}" for n in notes]
+    text = "\n".join(lines) + "\n"
+
+    REPORTS.mkdir(exist_ok=True)
+    (REPORTS / "latest.md").write_text(text, encoding="utf-8")
+    hdir = REPORTS / "history" / f"{today:%Y-%m-%d}"
+    hdir.mkdir(parents=True, exist_ok=True)
+    (hdir / f"{now:%H%M}.md").write_text(text, encoding="utf-8")
+    print(text)
+
+    # ---- 收盘：保存数据
+    if mode == "close" and not args.no_save:
+        store.save_day(bars, today)
+        fac_all = factors.set_index("code")
+        upd = new_fac.set_index("code")
+        fac_all = pd.concat([fac_all[~fac_all.index.isin(upd.index)], upd]).reset_index()
+        store.write_meta("factors", fac_all)
+        if not iq.empty:
+            row = {"date": today, "open": float(qi.at[index_code, "open"]),
+                   "close": float(qi.at[index_code, "price"]), "high": float(qi.at[index_code, "high"]),
+                   "low": float(qi.at[index_code, "low"]), "volume": float(qi.at[index_code, "volume"])}
+            ih = idx_hist[pd.to_datetime(idx_hist["date"]) < today]
+            store.write_meta("index", pd.concat([ih, pd.DataFrame([row])], ignore_index=True))
+        try:
+            new_uni = sources.universe()
+            if len(new_uni) > 0.9 * len(uni):
+                store.write_meta("universe", new_uni)
+                missing = sorted(set(new_uni["code"]) - set(fac_all["code"]))
+                if missing:
+                    print("补下载新股：", missing)
+                    with tempfile.TemporaryDirectory() as tmp:
+                        subprocess.run([sys.executable, str(ROOT / "scripts" / "backfill.py"), "--cache", tmp,
+                                        "--codes", *missing], check=False)
+        except Exception as e:
+            print("股票列表更新失败：", e)
+        upd_day = pd.to_datetime(industry["updated"]).max() if "updated" in industry else None
+        if upd_day is None or (today - upd_day).days >= 7:
+            try:
+                ind_new = sources.sw1_industries()
+                if len(ind_new) > 1000:
+                    ind_new["updated"] = today
+                    store.write_meta("industry", ind_new)
+            except Exception as e:
+                print("行业更新失败：", e)
+        if today.month == 1:
+            store.compact_year(today.year - 1)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

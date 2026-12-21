@@ -1,0 +1,49 @@
+# 选股参数（全部可调；回测后再改）
+
+market:
+  index: sh000300          # 大盘环境用沪深300
+  weekly_ma: 20            # 指数在 20 周均线上方 = 强势
+  weak_action: warn        # 大盘弱势时：warn = 照常列出并提示降仓；block = 不出买入信号
+
+filters:
+  exclude_st: true
+  min_bars: 60             # 上市满 60 个交易日
+  min_amount: 5.0e+7       # 20 日平均成交额 ≥ 5000 万元
+  skip_limit_up: true      # 当天涨停买不进，排除
+
+weekly:
+  ma: 20                   # 周收盘 > 20 周均线，且均线向上
+  rsi_n: 14
+
+daily:
+  rsi_n: 14
+  oversold: 30             # 最近 lookback 天内 RSI 低于此值
+  lookback: 5
+  div_window: 35           # 底背离：和前 35 天的低点比较
+  div_rsi_margin: 3        # RSI 低点要比前低高出的点数
+  vol_ma: 5
+  vol_ratio: 1.5           # 金叉当天成交量 > 前 5 日均量 × 1.5
+  macd: [12, 26, 9]
+
+exit:
+  atr_n: 14
+  atr_mult: 2.0            # 止损 = 买入价 - 2×ATR；移动止损 = 最高收盘 - 2×ATR
+  time_stop_days: 10       # 持有 10 个交易日涨幅不到 1×ATR 就离场
+  time_stop_atr: 1.0
+  weekly_rsi_overbought: 70
+  daily_rsi_overbought: 70 # 只做提示，不强制卖出
+
+score:
+  industry_top_pct: 0.67   # 所在申万一级行业 20 日涨幅排名在前 1/3 加 1 分
+  flow_days: 3             # 主力资金近 3 日净流入为正加 1 分（东方财富，仅参考）
+  margin_days: 5           # 融资余额 5 日增加加 1 分
+
+risk:
+  risk_per_trade: 0.01     # 每笔最多亏总资金 1%（用 ATR 算仓位）
+
+backtest:
+  start: "2017-01-01"
+  max_positions: 10
+  commission: 0.00025      # 佣金（单边）
+  stamp_tax: 0.0005        # 印花税（卖出）
+  slippage: 0.001          # 滑点（单边）

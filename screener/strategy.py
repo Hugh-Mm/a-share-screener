@@ -1,0 +1,105 @@
+"""选股规则。实盘（scripts/run.py）和回测（scripts/backtest.py）共用这一份逻辑。
+
+筛选顺序：
+  0. 大盘环境：沪深300 在 20 周均线上方
+  1. 过滤：非 ST、上市满 60 天、20 日均成交额 ≥ 5000 万、当天未涨停、当天有成交
+  2. 周线趋势：收盘 > 20 周均线，且 20 周均线向上
+  3. 日线买点：最近 5 天 RSI<30 或出现底背离；当天 MACD 金叉；当天放量（> 前 5 日均量 1.5 倍）
+  4. 加分：跑赢沪深300（20 日）、所在行业强势；实盘另加融资余额增加、主力资金净流入
+"""
+from __future__ import annotations
+
+import pandas as pd
+
+from . import indicators as ind
+from .sources import limit_pct
+
+FIELDS = ["open", "high", "low", "close", "volume"]
+
+
+def to_wide(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    out = {}
+    for f in FIELDS:
+        out[f] = df.pivot(index="date", columns="code", values=f).sort_index()
+    return out
+
+
+def market_state(idx_close: pd.Series, ma_n: int = 20) -> pd.DataFrame:
+    frame = idx_close.to_frame("idx")
+    ma, _, _ = ind.weekly_asof(frame, ma_n=ma_n)
+    return pd.DataFrame({"close": idx_close, "ma_w": ma["idx"], "ok": idx_close > ma["idx"]})
+
+
+def industry_rank(ret20: pd.DataFrame, industry: pd.Series) -> pd.DataFrame:
+    """每天各行业 20 日涨幅中位数的百分位排名，映射回个股（0~1，越大越强）。"""
+    ind_map = industry.reindex(ret20.columns)
+    valid = ind_map.dropna()
+    if valid.empty:
+        return pd.DataFrame(index=ret20.index, columns=ret20.columns, dtype=float)
+    med = ret20[valid.index].T.groupby(valid.values).median().T     # 日期 × 行业
+    rank = med.rank(axis=1, pct=True)
+    out = rank.reindex(columns=ind_map.values)
+    out.columns = ret20.columns
+    return out
+
+
+def compute(w: dict[str, pd.DataFrame], *, names: pd.Series, factor: pd.Series,
+            idx_close: pd.Series, cfg: dict, ind_rank: pd.DataFrame | None = None) -> dict:
+    c, h, l, v = w["close"], w["high"], w["low"], w["volume"]
+    codes = c.columns
+    dc, wc, fc, xc = cfg["daily"], cfg["weekly"], cfg["filters"], cfg["exit"]
+
+    r = ind.rsi(c, dc["rsi_n"])
+    dif, dea, golden, death = ind.macd(c, *dc["macd"])
+    atr = ind.atr(h, l, c, xc["atr_n"])
+    ma_w, ma_w_prev, wrsi = ind.weekly_asof(c, wc["ma"], wc["rsi_n"])
+    div = ind.bull_divergence(c, r, dc["div_window"], dc["lookback"], dc["div_rsi_margin"])
+
+    # ---- 过滤
+    names = names.reindex(codes).fillna("")
+    fac = factor.reindex(codes)
+    is_st = names.str.upper().str.contains("ST") | names.str.contains("退")
+    lim = pd.Series([limit_pct(code, nm) for code, nm in zip(codes, names)], index=codes)
+    pc = ind.prev_valid(c)
+    limit_up = c >= pc * (1 + lim - 0.003)
+    bars = c.notna().cumsum()
+    amount = v * 100 * c / fac            # 近似成交额（元）：成交量(手)×100×前复权价
+    amt20 = amount.rolling(20, min_periods=10).mean()
+
+    filt = (bars >= fc["min_bars"]) & (amt20 >= fc["min_amount"]) & (v > 0)
+    if fc.get("exclude_st", True):
+        filt = filt & ~is_st.values          # 按列广播：ST 股整列为 False
+    if fc.get("skip_limit_up", True):
+        filt &= ~limit_up
+
+    # ---- 周线趋势
+    trend = (c > ma_w) & (ma_w > ma_w_prev)
+
+    # ---- 日线买点
+    oversold = r.rolling(dc["lookback"], min_periods=1).min() < dc["oversold"]
+    div_recent = div.astype(float).rolling(dc["lookback"], min_periods=1).max() > 0
+    setup = oversold | div_recent
+    vol_ma = v.rolling(dc["vol_ma"], min_periods=3).mean().shift(1)
+    vol_ok = v > vol_ma * dc["vol_ratio"]
+    trigger = golden & vol_ok
+
+    buy = filt & trend & setup & trigger
+    watch = filt & trend & setup & ~trigger
+
+    # ---- 加分
+    cf = c.ffill()
+    ret20 = cf / cf.shift(20) - 1
+    idx = idx_close.reindex(c.index).ffill()
+    idx_ret20 = idx / idx.shift(20) - 1
+    rs_ok = ret20.gt(idx_ret20, axis=0)
+    if ind_rank is None:
+        ind_rank = pd.DataFrame(index=c.index, columns=codes, dtype=float)
+    ind_rank = ind_rank.reindex(index=c.index, columns=codes)
+    ind_strong = ind_rank >= cfg["score"]["industry_top_pct"]
+    score = rs_ok.astype(int) + ind_strong.astype(int) + div_recent.astype(int)
+
+    return dict(rsi=r, wrsi=wrsi, dif=dif, dea=dea, golden=golden, death=death, atr=atr,
+                ma_w=ma_w, ma_w_prev=ma_w_prev, trend=trend, oversold=oversold, div=div_recent,
+                setup=setup, vol_ok=vol_ok, vol_ma=vol_ma, trigger=trigger, filt=filt, limit_up=limit_up,
+                buy=buy, watch=watch, ret20=ret20, rs_ok=rs_ok, ind_rank=ind_rank,
+                ind_strong=ind_strong, score=score, amt20=amt20)
