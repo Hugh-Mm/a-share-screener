@@ -106,6 +106,10 @@ anchor:
   loss_quarters: 4         #         排除连续 4 季扣非亏损；另排除 ST、上市不满 60 天、30 天内大额解禁
   rebalance_weekday: 4     # 周五收盘调仓（0 = 周一）
   max_gap_days: 7          # 距上次调仓超过 7 天也调（周五休市时）
+  small:                   # 小资金版：同一个排名，只拿 5 只，跌出前 15 名才换（回测年化约 9.5%，回撤约 -16%）
+    name: 压舱石小资金版（5 只）
+    hold: 5
+    keep_rank: 15
 
 # 净水回踩：因子池（低波动 + 低换手 + 低 PB 排名前 10%）里的完整版新版 A 信号。见 screener/jingshui.py
 jingshui:
@@ -124,6 +128,7 @@ paper:
   books:
     JS: {name: 净水回踩, source: jingshui, slots: 5, take_profit: 0.20, max_days: 60}
     AN: {name: 压舱石, source: anchor}                       # 跟随压舱石每周调仓，等权 20 只
+    AS: {name: 压舱石小资金版, source: anchor_small, slots: 5, keep_rank: 15}   # 跟随小资金版，等权 5 只
     A:  {name: A 趋势回调, source: A, slots: 5, take_profit: 0.20, max_days: 60}    # A/B/C 用和净水回踩相同的买卖规则做对照
     B:  {name: B 超跌反弹, source: B, slots: 5, take_profit: 0.20, max_days: 60}
     C:  {name: C 放量突破, source: C, slots: 5, take_profit: 0.20, max_days: 60}

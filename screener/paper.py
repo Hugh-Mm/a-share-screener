@@ -194,29 +194,32 @@ def settle(state: dict, day: str, qi: pd.DataFrame, fac: pd.Series, cfg: dict, c
 
 # ------------------------------------------------------------------ 收盘决定明天的买卖
 
-def decide(state: dict, day: str, lists: dict, anchor_codes: list, qi: pd.DataFrame, fac: pd.Series,
-           cfg: dict, ctx: dict) -> None:
-    """lists：source -> 当天信号代码（已按优先顺序排好）；anchor_codes：压舱石当前持仓名单。"""
-    if state.get("decided") == day:
+def decide(state: dict, day: str, lists: dict, anchor_lists: dict, qi: pd.DataFrame, fac: pd.Series,
+           cfg: dict, ctx: dict, only: list | None = None) -> None:
+    """lists：source -> 当天信号代码（已按优先顺序排好）；
+    anchor_lists：{"anchor": 压舱石当前持仓, "anchor_small": 小资金版当前持仓}。
+    only：只处理这几个账户（新加的账户补初始化用），此时不检查当天是否已经决定过。"""
+    if only is None and state.get("decided") == day:
         return
     names, ind_map = ctx["names"], ctx["ind_map"]
     trade_days = ctx["trade_days"]
     for key, book in state["books"].items():
         b = cfg["paper"]["books"].get(key)
-        if not b:
+        if not b or (only is not None and key not in only):
             continue
         held = {p["code"]: p for p in book["positions"]}
         selling = {o["code"] for o in book["pending_sells"]}
-        if b["source"] == "anchor":
-            target = list(dict.fromkeys(anchor_codes))
+        if b["source"].startswith("anchor"):
+            target = list(dict.fromkeys(anchor_lists.get(b["source"], [])))
             tset = set(target)
+            keep_rank = b.get("keep_rank") or cfg["anchor"]["keep_rank"]
             for c, p in held.items():
                 if c not in tset and c not in selling:
                     book["pending_sells"].append({"code": c, "decided": day, "reason": "调仓：换手率排名跌出前 "
-                                                  f"{cfg['anchor']['keep_rank']} 名", "kind": "调仓"})
-            slots = cfg["anchor"]["hold"]
+                                                  f"{keep_rank} 名", "kind": "调仓"})
+            slots = b.get("slots") or cfg["anchor"]["hold"]
             cands = [c for c in target if c not in held]
-            note = "压舱石调仓买入"
+            note = f"{b['name']}调仓买入"
         else:
             tp, md = b["take_profit"], b["max_days"]
             for c, p in held.items():
@@ -249,7 +252,8 @@ def decide(state: dict, day: str, lists: dict, anchor_codes: list, qi: pd.DataFr
                                          "signal_date": day, "signal_px": _f(qi["price"].get(c)) if c in qi.index else None,
                                          "note": note})
             free -= 1
-    state["decided"] = day
+    if only is None:
+        state["decided"] = day
 
 
 def _held_days(buy_date: str, day: str, trade_days: pd.DatetimeIndex) -> int:

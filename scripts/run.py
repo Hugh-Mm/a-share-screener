@@ -389,44 +389,54 @@ def main() -> int:
             "主力净流入(万)": fmt(flows[c] / 1e4, 0) if flows.get(c) is not None else "-",
         })
 
-    # ---- 压舱石（低换手蓝筹组合）
+    # ---- 压舱石（低换手蓝筹组合）及小资金版（5 只）
     anchor_out = None
+    anchor_lists = {}
     try:
         A = cfg["anchor"]
         ranks = anchor.scores(w, qfq, fund, res["amt20"], names, cfg)
-        st = anchor.load_state()
         prices = qi["price"]
-        if (mode == "close" or not st.get("last_rebalance")) and not args.no_save \
-                and anchor.should_rebalance(st, today, cfg):
-            st = anchor.rebalance(st, ranks, today, prices, names, cfg)
-            print(f"压舱石调仓：买入 {len(st['buys'])} 只，卖出 {len(st['sells'])} 只")
-        hold_rows = []
-        for h in st.get("holdings", []):
-            c = h["code"]
-            p = float(prices.get(c, np.nan))
-            rk = int(ranks.at[c, "rank"]) if c in ranks.index else None
-            hold_rows.append({
-                "code": c, "name": names.get(c, ""), "industry": ind_map.get(c, ""), "price": p,
-                "chg": p / float(qi.at[c, "prev_close"]) - 1 if c in qi.index else None,
-                "since": h["since"], "entry": h.get("entry_price"),
-                "ret": p / h["entry_price"] - 1 if h.get("entry_price") and h["entry_price"] == h["entry_price"] else None,
-                "rank": rk, "turnover": float(ranks.at[c, "turnover"]) if c in ranks.index else None,
-                "warn": rk is None or rk > A["keep_rank"]})
-        nxt = pd.Timestamp(st.get("last_rebalance") or today) + pd.Timedelta(days=1)
-        while nxt.weekday() != A["rebalance_weekday"]:
-            nxt += pd.Timedelta(days=1)
-        anchor_out = {
-            "name": A["name"], "hold": A["hold"], "keep_rank": A["keep_rank"], "window": A["window"],
-            "last_rebalance": st.get("last_rebalance"), "next_rebalance": f"{nxt:%Y-%m-%d}",
-            "holdings": hold_rows,
-            "buys": [{"code": c, "name": names.get(c, ""), "price": float(prices.get(c, np.nan))} for c in st.get("buys", [])],
-            "sells": [{"code": x["code"], "name": names.get(x["code"], ""), "price": float(prices.get(x["code"], np.nan)),
-                       "since": x.get("since"), "ret": float(prices.get(x["code"], np.nan)) / x["entry_price"] - 1
-                       if x.get("entry_price") else None} for x in st.get("sells", [])],
-            "top": [{"code": c, "name": names.get(c, ""), "rank": int(r["rank"]), "turnover": float(r["turnover"])}
-                    for c, r in ranks.head(A["keep_rank"]).iterrows()],
-            "history": anchor.history(),
-        }
+
+        def anchor_view(small: bool) -> dict:
+            AV = dict(A, **(A.get("small", {}) if small else {}))
+            path = anchor.STATE_SMALL if small else anchor.STATE
+            st = anchor.load_state(path)
+            if (mode == "close" or not st.get("last_rebalance")) and not args.no_save \
+                    and anchor.should_rebalance(st, today, cfg):
+                st = anchor.rebalance(st, ranks, today, prices, names, cfg, small=small)
+                print(f"{AV['name']}调仓：买入 {len(st['buys'])} 只，卖出 {len(st['sells'])} 只")
+            anchor_lists["anchor_small" if small else "anchor"] = [h["code"] for h in st.get("holdings", [])]
+            hold_rows = []
+            for h in st.get("holdings", []):
+                c = h["code"]
+                p = float(prices.get(c, np.nan))
+                rk = int(ranks.at[c, "rank"]) if c in ranks.index else None
+                hold_rows.append({
+                    "code": c, "name": names.get(c, ""), "industry": ind_map.get(c, ""), "price": p,
+                    "chg": p / float(qi.at[c, "prev_close"]) - 1 if c in qi.index else None,
+                    "since": h["since"], "entry": h.get("entry_price"),
+                    "ret": p / h["entry_price"] - 1 if h.get("entry_price") and h["entry_price"] == h["entry_price"] else None,
+                    "rank": rk, "turnover": float(ranks.at[c, "turnover"]) if c in ranks.index else None,
+                    "warn": rk is None or rk > AV["keep_rank"]})
+            nxt = pd.Timestamp(st.get("last_rebalance") or today) + pd.Timedelta(days=1)
+            while nxt.weekday() != A["rebalance_weekday"]:
+                nxt += pd.Timedelta(days=1)
+            return {
+                "name": AV["name"], "hold": AV["hold"], "keep_rank": AV["keep_rank"], "window": A["window"],
+                "last_rebalance": st.get("last_rebalance"), "next_rebalance": f"{nxt:%Y-%m-%d}",
+                "holdings": hold_rows,
+                "buys": [{"code": c, "name": names.get(c, ""), "price": float(prices.get(c, np.nan))} for c in st.get("buys", [])],
+                "sells": [{"code": x["code"], "name": names.get(x["code"], ""), "price": float(prices.get(x["code"], np.nan)),
+                           "since": x.get("since"), "ret": float(prices.get(x["code"], np.nan)) / x["entry_price"] - 1
+                           if x.get("entry_price") else None} for x in st.get("sells", [])],
+                "top": [{"code": c, "name": names.get(c, ""), "rank": int(r["rank"]), "turnover": float(r["turnover"])}
+                        for c, r in ranks.head(AV["keep_rank"]).iterrows()],
+                "history": anchor.history(anchor.HIST_SMALL if small else anchor.HIST),
+            }
+        anchor_out = anchor_view(False)
+        if A.get("small"):
+            anchor_out["small"] = anchor_view(True)
+        anchor_out = paper.clean(anchor_out)
     except Exception as e:
         print("压舱石计算失败：", e)
 
@@ -457,8 +467,7 @@ def main() -> int:
             paper.ensure_books(st, cfg, day, float(idx_close.iloc[-1]))
             paper.settle(st, day, qi, fac_now, cfg, ctx)
             lists = {"jingshui": js_buy, **{k: [r["代码"] for r in rows] for k, (rows, _) in strat_rows.items()}}
-            paper.decide(st, day, lists, [h["code"] for h in anchor.load_state().get("holdings", [])],
-                         qi, fac_now, cfg, ctx)
+            paper.decide(st, day, lists, anchor_lists, qi, fac_now, cfg, ctx)
             paper.save(st)
         if st.get("books"):
             paper_out = paper.summary(st, qi, fac_now, cfg, ctx, day)
@@ -518,6 +527,12 @@ def main() -> int:
                   f"上次调仓 {anchor_out['last_rebalance']}，下次调仓 {anchor_out['next_rebalance']} 收盘。"
                   f"本次买入：{'、'.join(b['name'] for b in anchor_out['buys']) or '无'}；"
                   f"卖出：{'、'.join(x['name'] for x in anchor_out['sells']) or '无'}。", "", md_table(ar)]
+        sm = anchor_out.get("small")
+        if sm:
+            sr = [{"代码": h["code"], "名称": h["name"], "行业": h["industry"], "现价": fmt(h["price"]),
+                   "持有以来": fmt(h["ret"], 1, True) if h["ret"] is not None else "-", "排名": h["rank"] or "-"}
+                  for h in sm["holdings"]]
+            lines += [f"### {sm['name']}：持有 {len(sr)} 只（跌出前 {sm['keep_rank']} 名才换）", "", md_table(sr)]
     if js_out:
         jr = [{"代码": c, "名称": names.get(c, ""), "行业": ind_map.get(c, "-"),
                "现价": fmt(qi.at[c, "price"]) if c in qi.index else "-",

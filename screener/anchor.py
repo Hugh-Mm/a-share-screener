@@ -4,9 +4,12 @@
 调仓：已持有且仍在前 40 名的继续拿；跌出前 40 的卖出；空位由排名最高、未持有的补足 20 只。下一交易日开盘执行。
 回测（2017–2026，含分红、扣成本）：年化约 6.7%，最大回撤约 -18%，见 reports/factor_portfolio.md、reports/robustness.md。
 
+小资金版（anchor.small）：同一个排名，只持有 5 只，跌出前 15 名才换，和大版同一天调仓。
+回测（2017–2026，扣成本）：年化约 9.5%，最大回撤约 -16%，见 reports/anchor_small.md。
+
 状态保存在 data/portfolio/：
-  anchor.json          当前持仓、上次调仓日期、本次变动
-  anchor_history.csv   每次调仓的买入 / 卖出记录
+  anchor.json / anchor_small.json                  当前持仓、上次调仓日期、本次变动
+  anchor_history.csv / anchor_small_history.csv    每次调仓的买入 / 卖出记录
 """
 from __future__ import annotations
 
@@ -21,6 +24,8 @@ from . import store
 DIR = store.DATA / "portfolio"
 STATE = DIR / "anchor.json"
 HIST = DIR / "anchor_history.csv"
+STATE_SMALL = DIR / "anchor_small.json"
+HIST_SMALL = DIR / "anchor_small_history.csv"
 
 
 def scores(w: dict, qfq_close: pd.DataFrame, fund: dict, amt20: pd.DataFrame, names: pd.Series, cfg: dict) -> pd.Series:
@@ -45,9 +50,9 @@ def scores(w: dict, qfq_close: pd.DataFrame, fund: dict, amt20: pd.DataFrame, na
     return pd.DataFrame({"rank": rank.astype(int), "turnover": t.reindex(rank.index)})
 
 
-def load_state() -> dict:
-    if STATE.exists():
-        return json.loads(STATE.read_text(encoding="utf-8"))
+def load_state(path: Path = STATE) -> dict:
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
     return {"holdings": [], "last_rebalance": None, "buys": [], "sells": []}
 
 
@@ -62,8 +67,10 @@ def should_rebalance(state: dict, today: pd.Timestamp, cfg: dict) -> bool:
 
 
 def rebalance(state: dict, ranks: pd.DataFrame, today: pd.Timestamp, prices: pd.Series, names: pd.Series,
-              cfg: dict) -> dict:
-    A = cfg["anchor"]
+              cfg: dict, small: bool = False) -> dict:
+    """small=True：小资金版（anchor.small 的持有只数和保留名次），状态写到 anchor_small.json。"""
+    A = dict(cfg["anchor"], **(cfg["anchor"].get("small", {}) if small else {}))
+    state_path, hist_path = (STATE_SMALL, HIST_SMALL) if small else (STATE, HIST)
     held = {h["code"]: h for h in state.get("holdings", [])}
     keep_zone = set(ranks.index[: A["keep_rank"]])
     keep = [c for c in held if c in keep_zone]
@@ -81,19 +88,19 @@ def rebalance(state: dict, ranks: pd.DataFrame, today: pd.Timestamp, prices: pd.
            "buys": buys, "sells": [{"code": c, "since": held[c]["since"], "entry_price": held[c]["entry_price"]}
                                    for c in sells]}
     DIR.mkdir(parents=True, exist_ok=True)
-    STATE.write_text(json.dumps(new, ensure_ascii=False, indent=1), encoding="utf-8")
+    state_path.write_text(json.dumps(new, ensure_ascii=False, indent=1), encoding="utf-8")
     rows = [{"date": d, "action": "买入", "code": c, "name": names.get(c, ""), "price": prices.get(c, np.nan)}
             for c in buys] + \
            [{"date": d, "action": "卖出", "code": c, "name": names.get(c, ""), "price": prices.get(c, np.nan)}
             for c in sells]
     if rows:
-        old = pd.read_csv(HIST) if HIST.exists() else pd.DataFrame()
-        pd.concat([old, pd.DataFrame(rows)], ignore_index=True).to_csv(HIST, index=False, encoding="utf-8-sig")
+        old = pd.read_csv(hist_path) if hist_path.exists() else pd.DataFrame()
+        pd.concat([old, pd.DataFrame(rows)], ignore_index=True).to_csv(hist_path, index=False, encoding="utf-8-sig")
     return new
 
 
-def history() -> list[dict]:
-    if not HIST.exists():
+def history(path: Path = HIST) -> list[dict]:
+    if not path.exists():
         return []
-    h = pd.read_csv(HIST)
+    h = pd.read_csv(path)
     return h.tail(200).to_dict("records")

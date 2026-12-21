@@ -354,6 +354,66 @@
      0.0
     ]
    ]
+  },
+  "AS": {
+   "name": "压舱石小资金版",
+   "start": "2026-12-21",
+   "idx_start": 3987.46,
+   "cash": 1000000.0,
+   "capital": 1000000.0,
+   "positions": [],
+   "pending_buys": [
+    {
+     "code": "sz001289",
+     "name": "龙源电力",
+     "industry": "公用事业",
+     "signal_date": "2026-12-21",
+     "signal_px": 14.03,
+     "note": "压舱石小资金版调仓买入"
+    },
+    {
+     "code": "sh601857",
+     "name": "中国石油",
+     "industry": "石油石化",
+     "signal_date": "2026-12-21",
+     "signal_px": 12.289999999999997,
+     "note": "压舱石小资金版调仓买入"
+    },
+    {
+     "code": "sh601628",
+     "name": "中国人寿",
+     "industry": "非银金融",
+     "signal_date": "2026-12-21",
+     "signal_px": 34.44,
+     "note": "压舱石小资金版调仓买入"
+    },
+    {
+     "code": "sh601288",
+     "name": "农业银行",
+     "industry": "银行",
+     "signal_date": "2026-12-21",
+     "signal_px": 7.29,
+     "note": "压舱石小资金版调仓买入"
+    },
+    {
+     "code": "sh601998",
+     "name": "中信银行",
+     "industry": "银行",
+     "signal_date": "2026-12-21",
+     "signal_px": 9.14,
+     "note": "压舱石小资金版调仓买入"
+    }
+   ],
+   "pending_sells": [],
+   "closed": [],
+   "skipped": [],
+   "nav": [
+    [
+     "2026-12-21",
+     1.0,
+     0.0
+    ]
+   ]
   }
  },
  "settled": "2026-12-21",

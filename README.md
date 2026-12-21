@@ -24,6 +24,9 @@
 - 回测（2017–2026，含分红、扣成本）：年化约 +6.7%，最大回撤约 -18%；同期市值前 300 含分红年化 +3.9%、回撤 -32%。
   见 [`reports/factor_portfolio.md`](reports/factor_portfolio.md)、[`reports/robustness.md`](reports/robustness.md)、[`reports/factor_test.md`](reports/factor_test.md)
 - 持仓以银行、公用事业、交通运输等大盘股为主，属于防守型：熊市少跌、牛市少涨；依赖"大盘红利低波"风格。参数在 `config.yaml` 的 `anchor`。
+- **小资金版（5 只）**：买不齐 20 只时用（约 10 万以下）。同一个排名，只持有 5 只，跌出前 15 名才换，和大版同一天调仓。
+  回测（扣成本）年化约 +9.5%、最大回撤约 -16%，但更集中、单年波动更大，见 [`reports/anchor_small.md`](reports/anchor_small.md)。
+  状态：`data/portfolio/anchor_small.json`、`anchor_small_history.csv`；参数在 `anchor.small`。
 
 ## 净水回踩
 
@@ -38,11 +41,11 @@
 
 ## 纸上交易
 
-仪表盘"纸上交易"页（`screener/paper.py`，参数在 `config.yaml` 的 `paper`）。净水回踩、压舱石、A、B、C 各一个模拟账户（起始 100 万），
+仪表盘"纸上交易"页（`screener/paper.py`，参数在 `config.yaml` 的 `paper`）。净水回踩、压舱石、压舱石小资金版、A、B、C 各一个模拟账户（起始 100 万），
 从 2026-12-21 收盘开始，每天收盘那次运行结算：用当天开盘价执行前一天收盘定下的买卖，再按收盘价估值。
 
 - 开盘涨停买不进、一字跌停卖不出、停牌顺延；100 股取整；扣佣金、印花税、滑点；收益按复权价算（分红不算亏损）。
-- 净水回踩与 A/B/C 用同一套买卖规则（最多 5 只、+20% 或满 12 周卖出），方便比较；压舱石跟随它自己的每周调仓。
+- 净水回踩与 A/B/C 用同一套买卖规则（最多 5 只、+20% 或满 12 周卖出），方便比较；压舱石和小资金版跟随各自的每周调仓。
 - 每笔记录盈亏和原因：拆成"大盘 / 行业相对大盘 / 个股相对行业"三段取影响最大的一段，并标出持有期间偏负面的业绩预告和单日跌超 5%。
 - 状态文件：`data/portfolio/paper.json`（第一次由 `scripts/paper_init.py` 初始化）。
 

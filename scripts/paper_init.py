@@ -1,7 +1,8 @@
-"""用仓库里已保存的最近一个交易日收盘数据，初始化纸上交易账户（只在第一次用）。
+"""用仓库里已保存的最近一个交易日收盘数据，初始化纸上交易账户。
 
-做的事和每天收盘那次运行一样：算出当天各池子的信号，定下"第二天开盘买入"的单子。
-之后由 scripts/run.py 每天收盘结算。
+第一次运行：建立 config.paper 里的全部账户。以后在 config 里新加账户时再运行：只补建新账户（已有账户不动）。
+做的事和每天收盘那次运行一样：算出当天各池子的信号，定下"第二天开盘买入"的单子；
+压舱石小资金版还没有状态时，也按这一天的排名建好。之后由 scripts/run.py 每天收盘结算。
 
     python scripts/paper_init.py
 """
@@ -22,9 +23,11 @@ from screener import anchor, fundpanel, jingshui, paper, sources, store, strateg
 def main() -> int:
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
     st = paper.load()
-    if st.get("books"):
-        print("纸上交易已经初始化过，跳过。")
+    missing = [k for k in cfg["paper"]["books"] if k not in st.get("books", {})]
+    if not missing:
+        print("所有账户都已经建好，跳过。")
         return 0
+    first = not st.get("books")
     factors = store.read_meta("factors").set_index("code")
     last_day = pd.to_datetime(factors["last_date"]).max()
     df = store.load_daily(last_day - pd.Timedelta(days=620))
@@ -72,11 +75,22 @@ def main() -> int:
         lists[k] = sorted(cs, key=key, reverse=True)
     ctx = {"close": w["close"], "idx": idx, "ind_map": ind_map, "names": names,
            "forecast": fundpanel._read("forecast"), "trade_days": w["close"].index}
+    if cfg["anchor"].get("small") and not anchor.load_state(anchor.STATE_SMALL).get("last_rebalance"):
+        ranks = anchor.scores(w, qfq, fund, res["amt20"], names, cfg)
+        anchor.rebalance(anchor.load_state(anchor.STATE_SMALL), ranks, last, qi["price"], names, cfg, small=True)
+        print("压舱石小资金版已按", day, "排名建好")
+    anchor_lists = {"anchor": [h["code"] for h in anchor.load_state().get("holdings", [])],
+                    "anchor_small": [h["code"] for h in anchor.load_state(anchor.STATE_SMALL).get("holdings", [])]}
     paper.ensure_books(st, cfg, day, float(idx.iloc[-1]))
-    st["settled"] = day
-    paper.decide(st, day, lists, [h["code"] for h in anchor.load_state().get("holdings", [])], qi, fac, cfg, ctx)
+    if first:
+        st["settled"] = day
+        paper.decide(st, day, lists, anchor_lists, qi, fac, cfg, ctx)
+    else:
+        paper.decide(st, day, lists, anchor_lists, qi, fac, cfg, ctx, only=missing)
     paper.save(st)
     for k, b in st["books"].items():
+        if not first and k not in missing:
+            continue
         print(b["name"], "明天开盘买入：", [f"{o['code']} {o['name']}" for o in b["pending_buys"]])
     print("净水回踩因子池", int(pl["in_pool"].sum()), "只；信号", js_buy)
     return 0

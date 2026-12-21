@@ -181,7 +181,7 @@
   function paperBook(key) {
     const b = D.paper.books.find((x) => x.key === key);
     if (!b) return;
-    const rule = b.source === "anchor" ? "跟随压舱石每周调仓，等权 20 只" : `最多 ${b.slots} 只；收盘涨到 +${(b.take_profit * 100).toFixed(0)}% 或满 ${b.max_days} 个交易日卖出`;
+    const rule = b.source === "anchor" ? "跟随压舱石每周调仓，等权 20 只" : b.source === "anchor_small" ? "跟随压舱石小资金版每周调仓，等权 5 只" : `最多 ${b.slots} 只；收盘涨到 +${(b.take_profit * 100).toFixed(0)}% 或满 ${b.max_days} 个交易日卖出`;
     $("#pp-tiles").innerHTML = [["总资产", money(b.equity)], ["总收益", pct(b.ret)], ["现金", money(b.cash)],
       ["已实现 / 浮动盈亏", `${money(b.realized)} / ${money(b.unrealized)}`],
       ["最好一笔", b.best ? `${esc(b.best.name)} ${pct(b.best.ret, 1)}` : "-"], ["最差一笔", b.worst ? `${esc(b.worst.name)} ${pct(b.worst.ret, 1)}` : "-"],
@@ -238,12 +238,32 @@
         sv: (r) => (r.price > 0 ? per / r.price : 0) });
       table($("#an-hold"), cols, a.holdings, { sortKey: "rank", asc: true });
     };
-    capEl.oninput = () => { localStorage.setItem("anchor-cap", capEl.value); draw(); };
+    capEl.oninput = () => { localStorage.setItem("anchor-cap", capEl.value); draw(); if (a.small) drawSmall(); };
     draw();
     $("#an-chg-title").textContent = `本次调仓（${a.last_rebalance || "-"} 收盘决定，下一交易日开盘执行）`;
     table($("#an-buy"), [C.code, C.name, C.price], a.buys, { empty: "无" });
     table($("#an-sell"), [C.code, C.name, C.price, { k: "since", t: "买入日" },
       { k: "ret", t: "持有收益", f: (r) => pct(r.ret, 1), cls: (r) => updn(r.ret) }], a.sells, { empty: "无" });
+    const sm = a.small;
+    const drawSmall = () => {
+      $("#as-title").textContent = sm.name;
+      const scap = () => (parseFloat(capEl.value) || 0) / Math.max(1, sm.hold);
+      table($("#as-hold"), [C.code, C.name, C.ind, C.price, C.chg,
+        { k: "since", t: "买入日" }, { k: "entry", t: "买入参考价", f: (r) => num(r.entry) },
+        { k: "ret", t: "持有以来", f: (r) => pct(r.ret, 1), cls: (r) => updn(r.ret) },
+        { k: "rank", t: "当前排名", f: (r) => r.rank ?? "池外" },
+        { k: "turnover", t: "日均换手(20日)", f: (r) => pct(r.turnover, 2, false) },
+        { k: "lot", t: "一手金额", f: (r) => (r.price > 0 ? Math.round(r.price * 100).toLocaleString("zh-CN") : "-"), sv: (r) => r.price },
+        { k: "sh", t: "建议股数", tip: "按上面填的投入金额 ÷ 5 计算", f: (r) => (scap() > 0 && r.price > 0 ? Math.floor(scap() / r.price / 100) * 100 : "-"), sv: (r) => r.price },
+        { k: "warn", t: "提示", left: true, f: (r) => (r.warn ? `<span class="warn">⚠ 已跌出前${sm.keep_rank}，周五可能卖出</span>` : ""), sv: (r) => +r.warn }],
+        sm.holdings, { sortKey: "rank", asc: true, empty: "暂无" });
+      table($("#as-buy"), [C.code, C.name, C.price], sm.buys, { empty: "无" });
+      table($("#as-sell"), [C.code, C.name, C.price, { k: "since", t: "买入日" },
+        { k: "ret", t: "持有收益", f: (r) => pct(r.ret, 1), cls: (r) => updn(r.ret) }], sm.sells, { empty: "无" });
+      table($("#as-hist"), [{ k: "date", t: "日期", left: true }, { k: "action", t: "操作", cls: (r) => (r.action === "买入" ? "up" : "down") },
+        C.code, C.name, { k: "price", t: "价格", f: (r) => num(r.price) }], (sm.history || []).slice().reverse(), { empty: "暂无" });
+    };
+    if (sm) drawSmall();
     const held = new Set(a.holdings.map((h) => h.code));
     table($("#an-top"), [{ k: "rank", t: "排名" }, C.code, C.name,
       { k: "turnover", t: "日均换手(20日)", f: (r) => pct(r.turnover, 2, false) },
