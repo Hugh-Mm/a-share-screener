@@ -78,11 +78,13 @@ def norm_code(code: str | int) -> str:
 
 
 def limit_pct(code: str, name: str = "") -> float:
-    """涨跌停幅度（近似）：科创板/创业板 20%，ST 5%，其余 10%。"""
+    """涨跌停幅度（近似）：北交所 30%，科创板/创业板 20%（创业板含 302 开头），ST 5%，其余 10%。"""
+    if code.startswith("bj"):
+        return 0.30
     if "ST" in name.upper():
         return 0.05
     c = code[2:]
-    if c.startswith(("688", "689", "300", "301")):
+    if c.startswith(("688", "689", "300", "301", "302")):
         return 0.20
     return 0.10
 
