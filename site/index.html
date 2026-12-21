@@ -97,6 +97,13 @@
         <span class="sub">填了以后按等权算每只的建议股数（100 股取整），只保存在本浏览器。</span></div>
       <h3>当前持仓</h3>
       <div class="tbl-wrap"><table id="an-hold"></table></div>
+      <h3 id="an-chg-title">本次调仓</h3>
+      <div class="grid2">
+        <div><h3>买入</h3><div class="tbl-wrap"><table id="an-buy"></table></div></div>
+        <div><h3>卖出</h3><div class="tbl-wrap"><table id="an-sell"></table></div></div>
+      </div>
+      <details class="watch"><summary>当前排名前 40（周五会按这个排名调仓）</summary><div class="tbl-wrap"><table id="an-top"></table></div></details>
+      <details class="watch"><summary>历史调仓记录</summary><div class="tbl-wrap"><table id="an-hist"></table></div></details>
       <h2 id="as-title">小资金版（5 只）</h2>
       <p class="hint">资金不够买齐 20 只时用（大约 10 万以下）：用同一个换手率排名，只持有 <b>5 只</b>，已持有的跌出<b>前 15 名</b>才换，空位由排名最高的补上；和大版同一天调仓，等权。
         回测 2017–2026（扣成本）：年化约 <b>+9.5%</b>（训练期 +6.7%，验证期 +14.0%），最大回撤约 <b>-16%</b>，最差一年约 -11%。
@@ -109,13 +116,6 @@
         </div>
         <div class="tbl-wrap"><table id="as-hist"></table></div>
       </details>
-      <h3 id="an-chg-title">本次调仓</h3>
-      <div class="grid2">
-        <div><h3>买入</h3><div class="tbl-wrap"><table id="an-buy"></table></div></div>
-        <div><h3>卖出</h3><div class="tbl-wrap"><table id="an-sell"></table></div></div>
-      </div>
-      <details class="watch"><summary>当前排名前 40（周五会按这个排名调仓）</summary><div class="tbl-wrap"><table id="an-top"></table></div></details>
-      <details class="watch"><summary>历史调仓记录</summary><div class="tbl-wrap"><table id="an-hist"></table></div></details>
     </section>
 
     <!-- 扭亏股 -->
