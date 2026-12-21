@@ -87,7 +87,10 @@ def prepare(extra: bool = False):
     D = dict(dates=dates, O=w["open"].values, C=c.ffill().values, H=w["high"].values, lim=lim,
                 pool=pool, a2=a2, trend=trend, rank_n=rank_n, is_last=is_last, bc=cfg["backtest"],
                 start_i=int(dates.searchsorted(pd.Timestamp(START))), idx=idx.reindex(dates).ffill().values)
-    return (D, w, res, cfg) if extra else D
+    if extra:
+        D["univ_df"], D["turn20_df"] = univ, turn20
+        return D, w, res, cfg
+    return D
 
 
 def run_one(args):
