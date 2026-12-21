@@ -95,6 +95,18 @@ strategies:
     rsi_max: 70
     exit: {atr_mult: 3.0, death_cross: true, weekly_rsi_overbought: 70, time_stop_days: 10, time_stop_atr: 1.0}
 
+# 压舱石（低换手蓝筹组合）：每周五收盘调仓，等权持有
+anchor:
+  name: 压舱石（低换手蓝筹组合）
+  window: 20               # 20 日平均换手率，越低排名越前
+  hold: 20                 # 持有 20 只，等权
+  keep_rank: 40            # 已持有的只要还在前 40 名就不卖
+  min_amount: 3.0e+7       # 股票池：20 日均成交额 ≥ 3000 万
+  min_float_mv: 1.0e+9     #         流通市值 ≥ 10 亿
+  loss_quarters: 4         #         排除连续 4 季扣非亏损；另排除 ST、上市不满 60 天、30 天内大额解禁
+  rebalance_weekday: 4     # 周五收盘调仓（0 = 周一）
+  max_gap_days: 7          # 距上次调仓超过 7 天也调（周五休市时）
+
 # 龙头池（选股池，买点另议）。每天按收盘（盘中按实时价）计算
 leaders:
   sector_top: 0.30           # 一级、二级行业 20 日涨幅都排在前 30%

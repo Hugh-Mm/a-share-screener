@@ -23,7 +23,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from screener import fundpanel, site_data, sources, store, strategy  # noqa: E402
+from screener import anchor, fundpanel, site_data, sources, store, strategy  # noqa: E402
 
 REPORTS = ROOT / "reports"
 
@@ -389,13 +389,54 @@ def main() -> int:
             "主力净流入(万)": fmt(flows[c] / 1e4, 0) if flows.get(c) is not None else "-",
         })
 
+    # ---- 压舱石（低换手蓝筹组合）
+    anchor_out = None
+    try:
+        A = cfg["anchor"]
+        ranks = anchor.scores(w, qfq, fund, res["amt20"], names, cfg)
+        st = anchor.load_state()
+        prices = qi["price"]
+        if (mode == "close" or not st.get("last_rebalance")) and not args.no_save \
+                and anchor.should_rebalance(st, today, cfg):
+            st = anchor.rebalance(st, ranks, today, prices, names, cfg)
+            print(f"压舱石调仓：买入 {len(st['buys'])} 只，卖出 {len(st['sells'])} 只")
+        hold_rows = []
+        for h in st.get("holdings", []):
+            c = h["code"]
+            p = float(prices.get(c, np.nan))
+            rk = int(ranks.at[c, "rank"]) if c in ranks.index else None
+            hold_rows.append({
+                "code": c, "name": names.get(c, ""), "industry": ind_map.get(c, ""), "price": p,
+                "chg": p / float(qi.at[c, "prev_close"]) - 1 if c in qi.index else None,
+                "since": h["since"], "entry": h.get("entry_price"),
+                "ret": p / h["entry_price"] - 1 if h.get("entry_price") and h["entry_price"] == h["entry_price"] else None,
+                "rank": rk, "turnover": float(ranks.at[c, "turnover"]) if c in ranks.index else None,
+                "warn": rk is None or rk > A["keep_rank"]})
+        nxt = pd.Timestamp(st.get("last_rebalance") or today) + pd.Timedelta(days=1)
+        while nxt.weekday() != A["rebalance_weekday"]:
+            nxt += pd.Timedelta(days=1)
+        anchor_out = {
+            "name": A["name"], "hold": A["hold"], "keep_rank": A["keep_rank"], "window": A["window"],
+            "last_rebalance": st.get("last_rebalance"), "next_rebalance": f"{nxt:%Y-%m-%d}",
+            "holdings": hold_rows,
+            "buys": [{"code": c, "name": names.get(c, ""), "price": float(prices.get(c, np.nan))} for c in st.get("buys", [])],
+            "sells": [{"code": x["code"], "name": names.get(x["code"], ""), "price": float(prices.get(x["code"], np.nan)),
+                       "since": x.get("since"), "ret": float(prices.get(x["code"], np.nan)) / x["entry_price"] - 1
+                       if x.get("entry_price") else None} for x in st.get("sells", [])],
+            "top": [{"code": c, "name": names.get(c, ""), "rank": int(r["rank"]), "turnover": float(r["turnover"])}
+                    for c, r in ranks.head(A["keep_rank"]).iterrows()],
+            "history": anchor.history(),
+        }
+    except Exception as e:
+        print("压舱石计算失败：", e)
+
     # ---- 仪表盘数据
     try:
         site_data.write(now=now, mode=mode, w=w, res=res, qi=qi, fac_now=fac_now, ind_map=ind_map, names=names,
                         mkt_series=strategy.market_state(idx_close, cfg["market"]["weekly_ma"]), mchg=mchg,
                         flows=flows, buy_codes=buy_codes, watch_codes=watch_codes, notes=notes, mlabel=mlabel,
                         cfg=cfg, fund=fund, extras=extras, finfo=finfo, turn_codes=turn_codes, fc_codes=fc_codes,
-                        strat=strat)
+                        strat=strat, anchor=anchor_out)
     except Exception as e:
         print("仪表盘数据生成失败：", e)
 
@@ -432,6 +473,14 @@ def main() -> int:
                 f"最大回撤 {fmt(b['最大回撤'], 1, True)}。" if b else "")
         lines += [f"## 标准 {k} {sx['name']}：买入信号 {len(rows)} 只，观察 {len(wl)} 只", "",
                   warn + "名单只是规则筛出的候选，不是投资建议。", "", md_table(rows[:30])]
+    if anchor_out:
+        ar = [{"代码": h["code"], "名称": h["name"], "行业": h["industry"], "现价": fmt(h["price"]),
+               "持有以来": fmt(h["ret"], 1, True) if h["ret"] is not None else "-", "排名": h["rank"] or "-",
+               "提示": "周五可能卖出" if h["warn"] else ""} for h in anchor_out["holdings"]]
+        lines += [f"## 压舱石（低换手蓝筹组合）：持有 {len(ar)} 只", "",
+                  f"上次调仓 {anchor_out['last_rebalance']}，下次调仓 {anchor_out['next_rebalance']} 收盘。"
+                  f"本次买入：{'、'.join(b['name'] for b in anchor_out['buys']) or '无'}；"
+                  f"卖出：{'、'.join(x['name'] for x in anchor_out['sells']) or '无'}。", "", md_table(ar)]
     turn_rows = []
     for c in dict.fromkeys(turn_codes + fc_codes):
         fi = finfo.loc[c] if c in finfo.index else {}

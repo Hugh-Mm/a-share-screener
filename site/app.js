@@ -107,6 +107,46 @@
     renderSignals();
     initAll();
     renderHold();
+    renderAnchor();
+  }
+
+  // ---------------------------------------------------------------- 压舱石
+  function renderAnchor() {
+    const a = D.anchor;
+    if (!a) { $("#an-tiles").innerHTML = '<p class="hint">暂无数据。</p>'; return; }
+    $("#an-title").textContent = a.name;
+    const warn = a.holdings.filter((h) => h.warn).length;
+    $("#an-tiles").innerHTML = [["持有", `${a.holdings.length} 只`], ["上次调仓", a.last_rebalance || "-"],
+      ["下次调仓", `${a.next_rebalance} 收盘`], ["本次买入 / 卖出", `${a.buys.length} / ${a.sells.length}`],
+      ["排名掉出前 " + a.keep_rank, `${warn} 只`]]
+      .map(([l, v]) => `<div class="tile"><div class="v" style="font-size:20px">${v}</div><div class="l">${l}</div></div>`).join("");
+    const capEl = $("#an-cap");
+    capEl.value = localStorage.getItem("anchor-cap") || "";
+    const draw = () => {
+      const cap = parseFloat(capEl.value) || 0;
+      const per = cap / Math.max(1, a.hold);
+      const cols = [C.code, C.name, C.ind, C.price, C.chg,
+        { k: "since", t: "买入日" }, { k: "entry", t: "买入参考价", f: (r) => num(r.entry) },
+        { k: "ret", t: "持有以来", f: (r) => pct(r.ret, 1), cls: (r) => updn(r.ret) },
+        { k: "rank", t: "当前排名", f: (r) => r.rank ?? "池外" },
+        { k: "turnover", t: "日均换手(20日)", f: (r) => pct(r.turnover, 2, false) },
+        { k: "warn", t: "提示", left: true, f: (r) => (r.warn ? `<span class="warn">⚠ 已跌出前${a.keep_rank}，周五可能卖出</span>` : ""), sv: (r) => +r.warn }];
+      if (cap > 0) cols.push({ k: "sh", t: "建议股数", f: (r) => (r.price > 0 ? Math.floor(per / r.price / 100) * 100 : "-"),
+        sv: (r) => (r.price > 0 ? per / r.price : 0) });
+      table($("#an-hold"), cols, a.holdings, { sortKey: "rank", asc: true });
+    };
+    capEl.oninput = () => { localStorage.setItem("anchor-cap", capEl.value); draw(); };
+    draw();
+    $("#an-chg-title").textContent = `本次调仓（${a.last_rebalance || "-"} 收盘决定，下一交易日开盘执行）`;
+    table($("#an-buy"), [C.code, C.name, C.price], a.buys, { empty: "无" });
+    table($("#an-sell"), [C.code, C.name, C.price, { k: "since", t: "买入日" },
+      { k: "ret", t: "持有收益", f: (r) => pct(r.ret, 1), cls: (r) => updn(r.ret) }], a.sells, { empty: "无" });
+    const held = new Set(a.holdings.map((h) => h.code));
+    table($("#an-top"), [{ k: "rank", t: "排名" }, C.code, C.name,
+      { k: "turnover", t: "日均换手(20日)", f: (r) => pct(r.turnover, 2, false) },
+      { k: "h", t: "", f: (r) => (held.has(r.code) ? "持有中" : ""), sv: (r) => +held.has(r.code) }], a.top, { sortKey: "rank", asc: true });
+    table($("#an-hist"), [{ k: "date", t: "日期", left: true }, { k: "action", t: "操作", cls: (r) => (r.action === "买入" ? "up" : "down") },
+      C.code, C.name, { k: "price", t: "价格", f: (r) => num(r.price) }], (a.history || []).slice().reverse(), { empty: "暂无" });
   }
 
   function renderHeader() {

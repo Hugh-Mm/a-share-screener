@@ -18,6 +18,7 @@
 
   <nav class="tabs" role="tablist">
     <button role="tab" data-tab="signals" class="on">选股信号</button>
+    <button role="tab" data-tab="anchor">压舱石</button>
     <button role="tab" data-tab="turn">扭亏股</button>
     <button role="tab" data-tab="all">全市场</button>
     <button role="tab" data-tab="hold">持仓</button>
@@ -39,6 +40,28 @@
       <p class="hint">满足周线趋势和超卖/背离，还在等金叉。</p>
       <div class="tbl-wrap"><table id="watch-table"></table></div>
       <div class="notes" id="notes"></div>
+    </section>
+
+    <!-- 压舱石 -->
+    <section id="tab-anchor" class="tab">
+      <h2 id="an-title">压舱石（低换手蓝筹组合）</h2>
+      <p class="hint">每周五收盘，按 <b>20 日换手率从低到高</b>给全市场排名（已排除 ST、上市不满 60 天、20 日均成交额不足 3000 万、流通市值不足 10 亿、
+        30 天内大额解禁、连续 4 季扣非亏损）。已持有的只要还在<b>前 40 名</b>就继续拿，跌出的卖出，空位由排名最高的补足 <b>20 只</b>，下周一开盘执行，等权持有。
+        平时只更新价格和排名，不改名单。</p>
+      <p class="hint">回测 2017–2026（含分红、扣成本）：年化约 <b>+6.7%</b>，最大回撤约 <b>-18%</b>；同期大盘（市值前 300 含分红）年化 +3.9%、最大回撤 -32%。
+        持仓以银行、公用事业、交通运输等大盘股为主，属于防守型：熊市少跌、牛市少涨。详见 <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/robustness.md">稳健性检验</a>。</p>
+      <div class="tiles" id="an-tiles"></div>
+      <div class="filters"><label>计划投入金额（元）：<input id="an-cap" type="number" step="10000" min="0" style="width:140px"></label>
+        <span class="sub">填了以后按等权算每只的建议股数（100 股取整），只保存在本浏览器。</span></div>
+      <h3>当前持仓</h3>
+      <div class="tbl-wrap"><table id="an-hold"></table></div>
+      <h3 id="an-chg-title">本次调仓</h3>
+      <div class="grid2">
+        <div><h3>买入</h3><div class="tbl-wrap"><table id="an-buy"></table></div></div>
+        <div><h3>卖出</h3><div class="tbl-wrap"><table id="an-sell"></table></div></div>
+      </div>
+      <details class="watch"><summary>当前排名前 40（周五会按这个排名调仓）</summary><div class="tbl-wrap"><table id="an-top"></table></div></details>
+      <details class="watch"><summary>历史调仓记录</summary><div class="tbl-wrap"><table id="an-hist"></table></div></details>
     </section>
 
     <!-- 扭亏股 -->
