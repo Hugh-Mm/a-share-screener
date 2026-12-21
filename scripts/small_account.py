@@ -40,7 +40,7 @@ TP, HOLD = 0.20, 60
 G = {}          # 子进程共享（fork）
 
 
-def prepare():
+def prepare(extra: bool = False):
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
     df = store.load_daily("2016-01-01")
     w = strategy.to_wide(df)
@@ -84,9 +84,10 @@ def prepare():
     lim = np.array([sources.limit_pct(x, uni.get(x, "")) for x in codes])
     wk = dates.to_period("W-FRI")
     is_last = np.r_[wk[1:] != wk[:-1], True]
-    return dict(dates=dates, O=w["open"].values, C=c.ffill().values, H=w["high"].values, lim=lim,
+    D = dict(dates=dates, O=w["open"].values, C=c.ffill().values, H=w["high"].values, lim=lim,
                 pool=pool, a2=a2, trend=trend, rank_n=rank_n, is_last=is_last, bc=cfg["backtest"],
                 start_i=int(dates.searchsorted(pd.Timestamp(START))), idx=idx.reindex(dates).ffill().values)
+    return (D, w, res, cfg) if extra else D
 
 
 def run_one(args):
@@ -136,7 +137,7 @@ def run_one(args):
         if d + 1 >= n:
             break
         # 3) 收盘后决定明天的买卖
-        if mode in ("pool", "a2", "trend"):
+        if mode != "weekly":
             for j, h in hold.items():
                 if j in sells:
                     continue
