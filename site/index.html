@@ -19,7 +19,9 @@
 
   <nav class="tabs" role="tablist">
     <button role="tab" data-tab="signals" class="on">选股信号</button>
+    <button role="tab" data-tab="js">净水回踩</button>
     <button role="tab" data-tab="anchor">压舱石</button>
+    <button role="tab" data-tab="paper">纸上交易</button>
     <button role="tab" data-tab="turn">扭亏股</button>
     <button role="tab" data-tab="all">全市场</button>
     <button role="tab" data-tab="hold">持仓</button>
@@ -41,6 +43,45 @@
       <p class="hint">满足周线趋势和超卖/背离，还在等金叉。</p>
       <div class="tbl-wrap"><table id="watch-table"></table></div>
       <div class="notes" id="notes"></div>
+    </section>
+
+    <!-- 净水回踩 -->
+    <section id="tab-js" class="tab">
+      <h2>净水回踩</h2>
+      <p class="hint">先选"静"的股票：在基础过滤后的股票里，按 <b>20 日波动率低、20 日换手率低、PB 低</b> 三项综合排名，取<b>前 10%</b> 作为因子池。
+        再等买点（完整版新版 A，8 条全部满足）：周线向上；近 5 日最低价碰到 10 日线；近 5 日 RSI 最低值在 35~55；回调缩量（前 5 日均量 &lt; 前 20 日均量 × 0.8）；
+        昨收在 60 日线 × 0.98 上方；今天收盘高于昨日最高价；重新站上 5 日线；量比 &gt; 1.2。</p>
+      <p class="hint">买卖：信号日收盘确认，<b>第二天开盘买</b>（开盘涨停放弃）；收盘涨幅达到 <b>+20%</b> 或持有满 <b>12 周（60 个交易日）</b>，第二天开盘卖；不设止损；最多 5 只，每只占总资产 1/5。
+        回测（2017–2026，5 只持仓，已扣成本）：训练期年化约 +6%，验证期约 +10%，最大回撤约 −22%；增量检验不显著，所以先做纸上交易。</p>
+      <div class="tiles" id="js-tiles"></div>
+      <h3>今天的买入信号</h3>
+      <div class="tbl-wrap"><table id="js-buy"></table></div>
+      <h3>观察：回调形态已满足，等放量站回 5 日线</h3>
+      <div class="tbl-wrap"><table id="js-watch"></table></div>
+      <details class="watch"><summary>因子池全部股票（按综合排名）</summary><div class="tbl-wrap"><table id="js-pool"></table></div></details>
+    </section>
+
+    <!-- 纸上交易 -->
+    <section id="tab-paper" class="tab">
+      <h2>纸上交易</h2>
+      <p class="hint">每个池子一个模拟账户，起始资金各 <span id="pp-cap"></span> 元，每天收盘结算：收盘决定，<b>第二天开盘成交</b>；开盘涨停买不进、一字跌停卖不出；100 股取整；
+        佣金、印花税、滑点都已扣除；收益按复权价计算，分红不会被算成亏损。
+        <b>净水回踩、A、B、C</b> 用同一套规则（最多 5 只，涨到 +20% 或满 12 周卖，不设止损），方便直接比较；<b>压舱石</b>跟随它自己的每周调仓。</p>
+      <p class="hint">盈亏原因：把每笔收益拆成"大盘（沪深300）"、"行业相对大盘"、"个股相对行业"三段，写出影响最大的一段；持有期间如有偏负面的业绩预告、单日跌超 5%，也会标出。</p>
+      <div class="tbl-wrap"><table id="pp-sum"></table></div>
+      <div class="legend" id="pp-legend"></div>
+      <div class="chart" id="pp-chart"></div>
+      <div class="filters"><label>查看账户：<select id="pp-pick"></select></label></div>
+      <div class="tiles" id="pp-tiles"></div>
+      <h3>当前持仓</h3>
+      <div class="tbl-wrap"><table id="pp-pos"></table></div>
+      <h3>已平仓（每笔盈亏和原因）</h3>
+      <div class="tbl-wrap"><table id="pp-closed"></table></div>
+      <div class="grid2">
+        <div><h3>亏损原因统计</h3><div class="tbl-wrap"><table id="pp-causes"></table></div></div>
+        <div><h3>明天开盘的单子</h3><div class="tbl-wrap"><table id="pp-orders"></table></div></div>
+      </div>
+      <details class="watch"><summary>没成交的单子（涨停、停牌等）</summary><div class="tbl-wrap"><table id="pp-skip"></table></div></details>
     </section>
 
     <!-- 压舱石 -->

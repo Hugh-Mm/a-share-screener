@@ -23,7 +23,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from screener import anchor, fundpanel, site_data, sources, store, strategy  # noqa: E402
+from screener import anchor, fundpanel, jingshui, paper, site_data, sources, store, strategy  # noqa: E402
 
 REPORTS = ROOT / "reports"
 
@@ -430,13 +430,50 @@ def main() -> int:
     except Exception as e:
         print("压舱石计算失败：", e)
 
+    # ---- 净水回踩（因子池前 10% 里的完整版新版 A）
+    js_out, js_buy, js_watch = None, [], []
+    try:
+        J = cfg["jingshui"]
+        pl = jingshui.pool(w, qfq, fund, res, names, cfg)
+        js_buy, js_watch = jingshui.signals(res, pl, cfg, exclude=bad)
+        inp = pl[pl["in_pool"]]
+        js_out = {"name": J["name"], "pool_pct": J["pool_pct"], "universe": int(len(pl)), "pool_size": int(len(inp)),
+                  "buy": js_buy, "watch": js_watch,
+                  "pool": [{"code": c, "rank": int(r["rank"]), "score": float(r["score"]), "vol20": float(r["vol20"]),
+                            "turn20": float(r["turn20"]), "pb": float(r["pb"]) if r["pb"] == r["pb"] else None}
+                           for c, r in inp.iterrows()]}
+        js_out = paper.clean(js_out)
+    except Exception as e:
+        print("净水回踩计算失败：", e)
+
+    # ---- 纸上交易：收盘结算，记录每个池子的盈亏
+    paper_out = None
+    try:
+        st = paper.load()
+        day = f"{today:%Y-%m-%d}"
+        ctx = {"close": w["close"], "idx": idx_close, "ind_map": ind_map, "names": names,
+               "forecast": fundpanel._read("forecast"), "trade_days": w["close"].index}
+        if mode == "close" and not args.no_save:
+            paper.ensure_books(st, cfg, day, float(idx_close.iloc[-1]))
+            paper.settle(st, day, qi, fac_now, cfg, ctx)
+            lists = {"jingshui": js_buy, **{k: [r["代码"] for r in rows] for k, (rows, _) in strat_rows.items()}}
+            paper.decide(st, day, lists, [h["code"] for h in anchor.load_state().get("holdings", [])],
+                         qi, fac_now, cfg, ctx)
+            paper.save(st)
+        if st.get("books"):
+            paper_out = paper.summary(st, qi, fac_now, cfg, ctx, day)
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        print("纸上交易失败：", e)
+
     # ---- 仪表盘数据
     try:
         site_data.write(now=now, mode=mode, w=w, res=res, qi=qi, fac_now=fac_now, ind_map=ind_map, names=names,
                         mkt_series=strategy.market_state(idx_close, cfg["market"]["weekly_ma"]), mchg=mchg,
                         flows=flows, buy_codes=buy_codes, watch_codes=watch_codes, notes=notes, mlabel=mlabel,
                         cfg=cfg, fund=fund, extras=extras, finfo=finfo, turn_codes=turn_codes, fc_codes=fc_codes,
-                        strat=strat, anchor=anchor_out)
+                        strat=strat, anchor=anchor_out, jingshui=js_out, paper=paper_out)
     except Exception as e:
         print("仪表盘数据生成失败：", e)
 
@@ -481,6 +518,19 @@ def main() -> int:
                   f"上次调仓 {anchor_out['last_rebalance']}，下次调仓 {anchor_out['next_rebalance']} 收盘。"
                   f"本次买入：{'、'.join(b['name'] for b in anchor_out['buys']) or '无'}；"
                   f"卖出：{'、'.join(x['name'] for x in anchor_out['sells']) or '无'}。", "", md_table(ar)]
+    if js_out:
+        jr = [{"代码": c, "名称": names.get(c, ""), "行业": ind_map.get(c, "-"),
+               "现价": fmt(qi.at[c, "price"]) if c in qi.index else "-",
+               "池内排名": next((x["rank"] for x in js_out["pool"] if x["code"] == c), "-")} for c in js_buy]
+        lines += [f"## 净水回踩：买入信号 {len(jr)} 只，观察 {len(js_watch)} 只", "",
+                  f"因子池（低波动 + 低换手 + 低 PB 前 {js_out['pool_pct']:.0%}）{js_out['pool_size']} 只里的完整版新版 A 信号。"
+                  "第二天开盘买，收盘涨到 +20% 或满 12 周卖出。", "", md_table(jr)]
+    if paper_out:
+        pr = [{"账户": b["name"], "开始": b["start"], "总收益": fmt(b["ret"], 2, True),
+               "同期沪深300": fmt(b["idx_ret"], 2, True), "已实现盈亏": fmt(b["realized"], 0),
+               "浮动盈亏": fmt(b["unrealized"], 0), "持仓": len(b["positions"]), "已平仓": b["n_closed"],
+               "胜率": fmt(b["win_rate"], 0, True)} for b in paper_out["books"]]
+        lines += ["## 纸上交易", "", md_table(pr)]
     turn_rows = []
     for c in dict.fromkeys(turn_codes + fc_codes):
         fi = finfo.loc[c] if c in finfo.index else {}

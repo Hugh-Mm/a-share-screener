@@ -25,6 +25,27 @@
   见 [`reports/factor_portfolio.md`](reports/factor_portfolio.md)、[`reports/robustness.md`](reports/robustness.md)、[`reports/factor_test.md`](reports/factor_test.md)
 - 持仓以银行、公用事业、交通运输等大盘股为主，属于防守型：熊市少跌、牛市少涨；依赖"大盘红利低波"风格。参数在 `config.yaml` 的 `anchor`。
 
+## 净水回踩
+
+仪表盘"净水回踩"页（`screener/jingshui.py`，参数在 `config.yaml` 的 `jingshui`）。
+
+- **因子池**：基础过滤（同压舱石）后，按 20 日波动率低、20 日换手率低、PB 低三项百分位等权，取**前 10%**。
+- **买点**：完整版新版 A 的 8 条（周线向上、近 5 日碰 10 日线、近 5 日 RSI 最低 35~55、回调缩量、60 日线上方、
+  收盘高于昨日最高、重新站上 5 日线、量比 > 1.2），且当天在因子池里。
+- **买卖**：第二天开盘买；收盘涨幅 ≥ +20% 或持有满 60 个交易日，第二天开盘卖；不设止损；最多 5 只等权。
+- 依据：[`reports/a2_increment.md`](reports/a2_increment.md)、[`reports/small_account.md`](reports/small_account.md)、
+  [`reports/a2_ablation.md`](reports/a2_ablation.md)。回测增量不显著，先做纸上交易。
+
+## 纸上交易
+
+仪表盘"纸上交易"页（`screener/paper.py`，参数在 `config.yaml` 的 `paper`）。净水回踩、压舱石、A、B、C 各一个模拟账户（起始 100 万），
+从 2026-12-21 收盘开始，每天收盘那次运行结算：用当天开盘价执行前一天收盘定下的买卖，再按收盘价估值。
+
+- 开盘涨停买不进、一字跌停卖不出、停牌顺延；100 股取整；扣佣金、印花税、滑点；收益按复权价算（分红不算亏损）。
+- 净水回踩与 A/B/C 用同一套买卖规则（最多 5 只、+20% 或满 12 周卖出），方便比较；压舱石跟随它自己的每周调仓。
+- 每笔记录盈亏和原因：拆成"大盘 / 行业相对大盘 / 个股相对行业"三段取影响最大的一段，并标出持有期间偏负面的业绩预告和单日跌超 5%。
+- 状态文件：`data/portfolio/paper.json`（第一次由 `scripts/paper_init.py` 初始化）。
+
 ## 运行时间（北京时间，周一到周五）
 
 | 时间 | 做什么 |

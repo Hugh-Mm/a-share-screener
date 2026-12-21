@@ -29,7 +29,7 @@ def _r(x, nd=2):
 
 def write(*, now, mode, w, res, qi, fac_now, ind_map, names, mkt_series, mchg, flows,
           buy_codes, watch_codes, notes, mlabel, cfg, fund=None, extras=None, finfo=None,
-          turn_codes=(), fc_codes=(), strat=None, anchor=None) -> Path:
+          turn_codes=(), fc_codes=(), strat=None, anchor=None, jingshui=None, paper=None) -> Path:
     strat = strat or {}
     sets = {k: (set(b), set(wl)) for k, (b, wl) in strat.items()}
 
@@ -142,7 +142,7 @@ def write(*, now, mode, w, res, qi, fac_now, ind_map, names, mkt_series, mchg, f
                                                        "weekly_rsi_overbought": cfg["exit"]["weekly_rsi_overbought"],
                                                        "time_stop_days": cfg["exit"]["time_stop_days"],
                                                        "time_stop_atr": cfg["exit"]["time_stop_atr"]},
-        "cols": COLS, "rows": rows, "turns": turns, "anchor": anchor,
+        "cols": COLS, "rows": rows, "turns": turns, "anchor": anchor, "jingshui": jingshui, "paper": paper,
         "fund_cfg": {k: fcfg.get(k) for k in ["loss_filter", "loss_quarters", "goodwill_filter", "goodwill_max",
                                                "mcap_filter", "min_float_mv", "unlock_filter", "unlock_max_ratio",
                                                "pledge_filter", "pledge_max"]},

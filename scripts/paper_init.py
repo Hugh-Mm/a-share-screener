@@ -1,0 +1,86 @@
+"""用仓库里已保存的最近一个交易日收盘数据，初始化纸上交易账户（只在第一次用）。
+
+做的事和每天收盘那次运行一样：算出当天各池子的信号，定下"第二天开盘买入"的单子。
+之后由 scripts/run.py 每天收盘结算。
+
+    python scripts/paper_init.py
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from screener import anchor, fundpanel, jingshui, paper, sources, store, strategy  # noqa: E402
+
+
+def main() -> int:
+    cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    st = paper.load()
+    if st.get("books"):
+        print("纸上交易已经初始化过，跳过。")
+        return 0
+    factors = store.read_meta("factors").set_index("code")
+    last_day = pd.to_datetime(factors["last_date"]).max()
+    df = store.load_daily(last_day - pd.Timedelta(days=620))
+    df = df[df["date"] <= last_day]
+    w = strategy.to_wide(df)
+    codes = list(w["close"].columns)
+    fac = factors["factor"].reindex(codes)
+    uni = store.read_meta("universe").set_index("code")["name"]
+    names = uni.reindex(codes).fillna("")
+    idx = store.read_meta("index").set_index("date")["close"].astype(float)
+    idx.index = pd.to_datetime(idx.index)
+    idx = idx[idx.index <= last_day]
+    industry = store.read_meta("industry")
+    ind_map = industry.set_index("code")["industry"]
+    cf = w["close"].ffill()
+    ind_rank = strategy.industry_rank((cf / cf.shift(20) - 1).tail(3), ind_map)
+    qfq = w["close"] / fac.values
+    fund = fundpanel.build(w["close"].index, codes, qfq, cfg, live=True)
+    extras = fundpanel.live_extras(codes, cfg)
+    rsr = strategy.rs_rank(w["close"], cfg.get("strength", {}).get("rs_days", 120))
+    res = strategy.compute(w, names=names, factor=fac, idx_close=idx, cfg=cfg, ind_rank=ind_rank, rs_rank=rsr, fund=fund)
+    last = w["close"].index[-1]
+    day = f"{last:%Y-%m-%d}"
+    fcfg = cfg["fundamental"]
+    pledge = extras.get("pledge", pd.Series(dtype=float))
+    bad = set(pledge[pledge > fcfg.get("pledge_max", 0.5)].index) if fcfg.get("pledge_filter") and not pledge.empty else set()
+
+    # 当天收盘的"行情"（不复权）
+    raw = lambda k: w[k].loc[last] / fac  # noqa: E731
+    prev = w["close"].iloc[-2] / fac
+    lim = pd.Series([sources.limit_pct(c, names.get(c, "")) for c in codes], index=codes)
+    qi = pd.DataFrame({"price": raw("close"), "open": raw("open"), "high": raw("high"), "volume": w["volume"].loc[last],
+                       "prev_close": prev, "limit_up": prev * (1 + lim), "limit_down": prev * (1 - lim)})
+
+    pl = jingshui.pool(w, qfq, fund, res, names, cfg)
+    js_buy, _ = jingshui.signals(res, pl, cfg, exclude=bad)
+    lists = {"jingshui": js_buy}
+    for k in ("A", "B", "C"):
+        bk = f"buy_{k}"
+        if bk not in res:
+            continue
+        cs = [c for c in codes if bool(res[bk].at[last, c]) and c not in bad]
+        sc, rs = res["score"].loc[last], res["rsi"].loc[last]
+        key = (lambda c: (-rs[c], sc[c])) if k == "B" else (lambda c: (sc[c], -rs[c]))
+        lists[k] = sorted(cs, key=key, reverse=True)
+    ctx = {"close": w["close"], "idx": idx, "ind_map": ind_map, "names": names,
+           "forecast": fundpanel._read("forecast"), "trade_days": w["close"].index}
+    paper.ensure_books(st, cfg, day, float(idx.iloc[-1]))
+    st["settled"] = day
+    paper.decide(st, day, lists, [h["code"] for h in anchor.load_state().get("holdings", [])], qi, fac, cfg, ctx)
+    paper.save(st)
+    for k, b in st["books"].items():
+        print(b["name"], "明天开盘买入：", [f"{o['code']} {o['name']}" for o in b["pending_buys"]])
+    print("净水回踩因子池", int(pl["in_pool"].sum()), "只；信号", js_buy)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

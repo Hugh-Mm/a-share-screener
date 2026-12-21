@@ -1,0 +1,361 @@
+{
+ "books": {
+  "JS": {
+   "name": "净水回踩",
+   "start": "2026-12-21",
+   "idx_start": 3987.46,
+   "cash": 1000000.0,
+   "capital": 1000000.0,
+   "positions": [],
+   "pending_buys": [],
+   "pending_sells": [],
+   "closed": [],
+   "skipped": [],
+   "nav": [
+    [
+     "2026-12-21",
+     1.0,
+     0.0
+    ]
+   ]
+  },
+  "AN": {
+   "name": "压舱石",
+   "start": "2026-12-21",
+   "idx_start": 3987.46,
+   "cash": 1000000.0,
+   "capital": 1000000.0,
+   "positions": [],
+   "pending_buys": [
+    {
+     "code": "sz001289",
+     "name": "龙源电力",
+     "industry": "公用事业",
+     "signal_date": "2026-12-21",
+     "signal_px": 14.03,
+     "note": "压舱石调仓买入"
+    },
+    {
+     "code": "sh601857",
+     "name": "中国石油",
+     "industry": "石油石化",
+     "signal_date": "2026-12-21",
+     "signal_px": 12.289999999999997,
+     "note": "压舱石调仓买入"
+    },
+    {
+     "code": "sh601628",
+     "name": "中国人寿",
+     "industry": "非银金融",
+     "signal_date": "2026-12-21",
+     "signal_px": 34.44,
+     "note": "压舱石调仓买入"
+    },
+    {
+     "code": "sh601288",
+     "name": "农业银行",
+     "industry": "银行",
+     "signal_date": "2026-12-21",
+     "signal_px": 7.29,
+     "note": "压舱石调仓买入"
+    },
+    {
+     "code": "sh601998",
+     "name": "中信银行",
+     "industry": "银行",
+     "signal_date": "2026-12-21",
+     "signal_px": 9.14,
+     "note": "压舱石调仓买入"
+    },
+    {
+     "code": "sh600925",
+     "name": "苏能股份",
+     "industry": "煤炭",
+     "signal_date": "2026-12-21",
+     "signal_px": 3.9,
+     "note": "压舱石调仓买入"
+    },
+    {
+     "code": "sh601988",
+     "name": "中国银行",
+     "industry": "银行",
+     "signal_date": "2026-12-21",
+     "signal_px": 6.75,
+     "note": "压舱石调仓买入"
+    },
+    {
+     "code": "sh601728",
+     "name": "中国电信",
+     "industry": "通信",
+     "signal_date": "2026-12-21",
+     "signal_px": 6.980000000000001,
+     "note": "压舱石调仓买入"
+    },
+    {
+     "code": "sh601398",
+     "name": "工商银行",
+     "industry": "银行",
+     "signal_date": "2026-12-21",
+     "signal_px": 8.62,
+     "note": "压舱石调仓买入"
+    },
+    {
+     "code": "sh601319",
+     "name": "中国人保",
+     "industry": "非银金融",
+     "signal_date": "2026-12-21",
+     "signal_px": 6.99,
+     "note": "压舱石调仓买入"
+    },
+    {
+     "code": "sh600236",
+     "name": "桂冠电力",
+     "industry": "公用事业",
+     "signal_date": "2026-12-21",
+     "signal_px": 9.69,
+     "note": "压舱石调仓买入"
+    },
+    {
+     "code": "sh600025",
+     "name": "华能水电",
+     "industry": "公用事业",
+     "signal_date": "2026-12-21",
+     "signal_px": 11.31,
+     "note": "压舱石调仓买入"
+    },
+    {
+     "code": "sh601158",
+     "name": "重庆水务",
+     "industry": "环保",
+     "signal_date": "2026-12-21",
+     "signal_px": 4.1,
+     "note": "压舱石调仓买入"
+    },
+    {
+     "code": "sh601061",
+     "name": "中信金属",
+     "industry": "商贸零售",
+     "signal_date": "2026-12-21",
+     "signal_px": 8.55,
+     "note": "压舱石调仓买入"
+    },
+    {
+     "code": "sh601066",
+     "name": "中信建投",
+     "industry": "非银金融",
+     "signal_date": "2026-12-21",
+     "signal_px": 21.32,
+     "note": "压舱石调仓买入"
+    },
+    {
+     "code": "sz002736",
+     "name": "国信证券",
+     "industry": "非银金融",
+     "signal_date": "2026-12-21",
+     "signal_px": 9.05,
+     "note": "压舱石调仓买入"
+    },
+    {
+     "code": "sz001872",
+     "name": "招商港口",
+     "industry": "交通运输",
+     "signal_date": "2026-12-21",
+     "signal_px": 27.100000000000005,
+     "note": "压舱石调仓买入"
+    },
+    {
+     "code": "sh601088",
+     "name": "中国神华",
+     "industry": "煤炭",
+     "signal_date": "2026-12-21",
+     "signal_px": 50.15,
+     "note": "压舱石调仓买入"
+    },
+    {
+     "code": "sh600000",
+     "name": "浦发银行",
+     "industry": "银行",
+     "signal_date": "2026-12-21",
+     "signal_px": 10.5,
+     "note": "压舱石调仓买入"
+    },
+    {
+     "code": "sh601236",
+     "name": "红塔证券",
+     "industry": "非银金融",
+     "signal_date": "2026-12-21",
+     "signal_px": 6.35,
+     "note": "压舱石调仓买入"
+    }
+   ],
+   "pending_sells": [],
+   "closed": [],
+   "skipped": [],
+   "nav": [
+    [
+     "2026-12-21",
+     1.0,
+     0.0
+    ]
+   ]
+  },
+  "A": {
+   "name": "A 趋势回调",
+   "start": "2026-12-21",
+   "idx_start": 3987.46,
+   "cash": 1000000.0,
+   "capital": 1000000.0,
+   "positions": [],
+   "pending_buys": [
+    {
+     "code": "sz002967",
+     "name": "广电计量",
+     "industry": "社会服务",
+     "signal_date": "2026-12-21",
+     "signal_px": 17.54,
+     "note": "A 趋势回调信号"
+    },
+    {
+     "code": "sz001308",
+     "name": "康冠科技",
+     "industry": "电子",
+     "signal_date": "2026-12-21",
+     "signal_px": 20.43,
+     "note": "A 趋势回调信号"
+    },
+    {
+     "code": "sh688636",
+     "name": "智明达",
+     "industry": "国防军工",
+     "signal_date": "2026-12-21",
+     "signal_px": 24.66,
+     "note": "A 趋势回调信号"
+    },
+    {
+     "code": "sz300079",
+     "name": "数码视讯",
+     "industry": "计算机",
+     "signal_date": "2026-12-21",
+     "signal_px": 4.85,
+     "note": "A 趋势回调信号"
+    },
+    {
+     "code": "sz002026",
+     "name": "山东威达",
+     "industry": "机械设备",
+     "signal_date": "2026-12-21",
+     "signal_px": 13.68,
+     "note": "A 趋势回调信号"
+    }
+   ],
+   "pending_sells": [],
+   "closed": [],
+   "skipped": [],
+   "nav": [
+    [
+     "2026-12-21",
+     1.0,
+     0.0
+    ]
+   ]
+  },
+  "B": {
+   "name": "B 超跌反弹",
+   "start": "2026-12-21",
+   "idx_start": 3987.46,
+   "cash": 1000000.0,
+   "capital": 1000000.0,
+   "positions": [],
+   "pending_buys": [
+    {
+     "code": "sh603629",
+     "name": "利通电子",
+     "industry": "电子",
+     "signal_date": "2026-12-21",
+     "signal_px": 54.89,
+     "note": "B 超跌反弹信号"
+    },
+    {
+     "code": "sz300209",
+     "name": "行云科技",
+     "industry": "计算机",
+     "signal_date": "2026-12-21",
+     "signal_px": 19.76,
+     "note": "B 超跌反弹信号"
+    }
+   ],
+   "pending_sells": [],
+   "closed": [],
+   "skipped": [],
+   "nav": [
+    [
+     "2026-12-21",
+     1.0,
+     0.0
+    ]
+   ]
+  },
+  "C": {
+   "name": "C 放量突破",
+   "start": "2026-12-21",
+   "idx_start": 3987.46,
+   "cash": 1000000.0,
+   "capital": 1000000.0,
+   "positions": [],
+   "pending_buys": [
+    {
+     "code": "sh600862",
+     "name": "中航高科",
+     "industry": "国防军工",
+     "signal_date": "2026-12-21",
+     "signal_px": 18.43,
+     "note": "C 放量突破信号"
+    },
+    {
+     "code": "sh603456",
+     "name": "九洲药业",
+     "industry": "医药生物",
+     "signal_date": "2026-12-21",
+     "signal_px": 16.37,
+     "note": "C 放量突破信号"
+    },
+    {
+     "code": "sz002315",
+     "name": "焦点科技",
+     "industry": "商贸零售",
+     "signal_date": "2026-12-21",
+     "signal_px": 28.31,
+     "note": "C 放量突破信号"
+    },
+    {
+     "code": "sh603882",
+     "name": "金域医学",
+     "industry": "医药生物",
+     "signal_date": "2026-12-21",
+     "signal_px": 28.73,
+     "note": "C 放量突破信号"
+    },
+    {
+     "code": "sz300244",
+     "name": "迪安诊断",
+     "industry": "医药生物",
+     "signal_date": "2026-12-21",
+     "signal_px": 20.37,
+     "note": "C 放量突破信号"
+    }
+   ],
+   "pending_sells": [],
+   "closed": [],
+   "skipped": [],
+   "nav": [
+    [
+     "2026-12-21",
+     1.0,
+     0.0
+    ]
+   ]
+  }
+ },
+ "settled": "2026-12-21",
+ "decided": "2026-12-21"
+}

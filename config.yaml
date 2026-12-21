@@ -107,6 +107,27 @@ anchor:
   rebalance_weekday: 4     # 周五收盘调仓（0 = 周一）
   max_gap_days: 7          # 距上次调仓超过 7 天也调（周五休市时）
 
+# 净水回踩：因子池（低波动 + 低换手 + 低 PB 排名前 10%）里的完整版新版 A 信号。见 screener/jingshui.py
+jingshui:
+  name: 净水回踩
+  base: A2                 # 买点用 strategies.A2 的 8 条
+  pool_pct: 0.10           # 因子池 = 三因子综合排名前 10%
+  window: 20               # 波动率、换手率都看 20 日
+  min_amount: 3.0e+7       # 股票池：20 日均成交额 ≥ 3000 万（A2 自身另要求 ≥ 5000 万）
+  min_float_mv: 1.0e+9     #         流通市值 ≥ 10 亿
+  loss_quarters: 4         #         排除连续 4 季扣非亏损
+
+# 纸上交易：每个池子一个模拟账户，每天收盘结算。状态在 data/portfolio/paper.json
+# 统一规则：收盘决定，第二天开盘成交；开盘涨停买不进、一字跌停卖不出；100 股取整；成本同 backtest
+paper:
+  capital: 1000000         # 每个账户起始资金（元）
+  books:
+    JS: {name: 净水回踩, source: jingshui, slots: 5, take_profit: 0.20, max_days: 60}
+    AN: {name: 压舱石, source: anchor}                       # 跟随压舱石每周调仓，等权 20 只
+    A:  {name: A 趋势回调, source: A, slots: 5, take_profit: 0.20, max_days: 60}    # A/B/C 用和净水回踩相同的买卖规则做对照
+    B:  {name: B 超跌反弹, source: B, slots: 5, take_profit: 0.20, max_days: 60}
+    C:  {name: C 放量突破, source: C, slots: 5, take_profit: 0.20, max_days: 60}
+
 # 龙头池（选股池，买点另议）。每天按收盘（盘中按实时价）计算
 leaders:
   sector_top: 0.30           # 一级、二级行业 20 日涨幅都排在前 30%
