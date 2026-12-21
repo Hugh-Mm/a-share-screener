@@ -56,30 +56,10 @@ def apply(cfg: dict, over: dict) -> dict:
     return c
 
 
-def period_stats(trades, closes, ctx, cfg, lo, hi) -> dict:
-    dates = ctx["dates"]
-    t = trades[(trades["signal"] >= pd.Timestamp(lo)) & (trades["signal"] <= pd.Timestamp(hi))]
-    st = BT.trade_stats(t)
-    out = {"n": int(st.get("交易数", 0)), "win": st.get("胜率"), "avg": st.get("平均收益"),
-           "pf": st.get("盈亏比(总盈/总亏)")}
-    i0 = int(dates.searchsorted(pd.Timestamp(lo)))
-    i1 = int(dates.searchsorted(pd.Timestamp(hi), side="right")) - 1
-    mp = cfg["backtest"]["max_positions"]
-    for tag, tt in [("A", t), ("B", t[t["mkt_ok"]])]:
-        if tt.empty:
-            out[f"cagr_{tag}"], out[f"mdd_{tag}"] = 0.0, 0.0
-            continue
-        curve, _ = BT.portfolio(tt, closes, dates, mp, i0)
-        eq = curve["equity"].iloc[: i1 - i0 + 1]
-        s = BT.stats_curve(eq)
-        out[f"cagr_{tag}"], out[f"mdd_{tag}"] = s["年化"], s["最大回撤"]
-    return out
-
-
 def run(ctx, cfg, start_i):
     trades, closes = BT.gen_trades(ctx, cfg, start_i, verbose=False)
-    return {"train": period_stats(trades, closes, ctx, cfg, *TRAIN),
-            "valid": period_stats(trades, closes, ctx, cfg, *VALID)}
+    return {"train": BT.period_stats(trades, closes, ctx, cfg, *TRAIN),
+            "valid": BT.period_stats(trades, closes, ctx, cfg, *VALID)}
 
 
 def better(r, ref) -> tuple[bool, str]:

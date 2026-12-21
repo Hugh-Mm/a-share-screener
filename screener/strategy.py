@@ -140,10 +140,58 @@ def compute(w: dict[str, pd.DataFrame], *, names: pd.Series, factor: pd.Series,
     ind_strong = ind_rank >= cfg["score"]["industry_top_pct"]
     score = rs_ok.astype(int) + ind_strong.astype(int) + div_recent.astype(int)
 
+    # ================================================================ 三套选股标准
+    S = cfg.get("strategies", {})
+    o = w["open"]
+    lb = dc["lookback"]
+    pc_ = ind.prev_valid(c)
+    ph = ind.prev_valid(h)
+    vratio = v / vol_ma
+    rsi_min5 = r.rolling(lb, min_periods=1).min()
+    ma5 = c.rolling(5, min_periods=5).mean()
+    sig = {}
+
+    # A 趋势回调：周线向上；回踩均线 + RSI 回到中位 + 缩量；放量收复昨日高点和 5 日线
+    a = S.get("A")
+    if a:
+        maA = c.rolling(a["touch_ma"], min_periods=a["touch_ma"]).mean()
+        touchA = (l / maA).rolling(lb, min_periods=1).min() <= 1 + a["touch_tol"]
+        shrinkA = (v.rolling(5, min_periods=3).mean() / v.rolling(20, min_periods=10).mean()).shift(1) < a["shrink_ratio"]
+        setupA = touchA & (rsi_min5 >= a["rsi_low"]) & (rsi_min5 <= a["rsi_high"]) & shrinkA & \
+            (pc_ > ind.prev_valid(ma60) * 0.98)
+        trigA = (c > ph) & (c > ma5) & (vratio > a["vol_ratio"])
+        sig["A"] = (filt & trend & setupA & trigA, filt & trend & setupA & ~trigA)
+
+    # B 超跌反弹：长期均线不向下；近期超卖或底背离；MACD 柱零轴下拐头 + 收阳收涨
+    b = S.get("B")
+    if b:
+        mal = c.rolling(b["ma_long"], min_periods=int(b["ma_long"] * 0.8)).mean()
+        regimeB = mal >= mal.shift(20)
+        setupB = (rsi_min5 < b["oversold"]) | div_recent
+        hist = dif - dea
+        h1, h2 = ind.prev_valid(hist), ind.prev_valid(hist).shift(1)
+        trigB = (hist > h1) & (h1 <= h2) & (hist < 0) & (c > o) & (c > pc_)
+        sig["B"] = (filt & regimeB & setupB & trigB, filt & regimeB & setupB & ~trigB)
+
+    # C 放量突破：周线向上；前 N 日窄幅整理；放量突破箱体上沿，RSI 不过热
+    cc = S.get("C")
+    if cc:
+        n = cc["box_days"]
+        box_hi = h.rolling(n, min_periods=n).max().shift(1)
+        box_lo = l.rolling(n, min_periods=n).min().shift(1)
+        setupC = (box_hi - box_lo) / pc_ <= cc["box_max_range"]
+        trigC = (c > box_hi) & (vratio > cc["vol_ratio"]) & (r >= cc["rsi_min"]) & (r <= cc["rsi_max"])
+        nearC = c >= box_hi * 0.97          # 观察：离箱体上沿 3% 以内
+        sig["C"] = (filt & trend & setupC & trigC, filt & trend & setupC & ~trigC & nearC)
+
+    extra = {}
+    for k, (bb, ww) in sig.items():
+        extra[f"buy_{k}"], extra[f"watch_{k}"] = bb, ww
+
     turnaround = fz("turnaround")
     turn_list = (base_filt & turnaround) if turnaround is not None else None
 
-    return dict(pullback=pullback, rs_rank=rs_rank, turnaround=turn_list, base_filt=base_filt, rsi=r, wrsi=wrsi, dif=dif, dea=dea, golden=golden, death=death, atr=atr,
+    return dict(**extra, pullback=pullback, rs_rank=rs_rank, turnaround=turn_list, base_filt=base_filt, rsi=r, wrsi=wrsi, dif=dif, dea=dea, golden=golden, death=death, atr=atr,
                 ma_w=ma_w, ma_w_prev=ma_w_prev, trend=trend, oversold=oversold, div=div_recent,
                 setup=setup, vol_ok=vol_ok, vol_ma=vol_ma, trigger=trigger, filt=filt, limit_up=limit_up,
                 buy=buy, watch=watch, ret20=ret20, rs_ok=rs_ok, ind_rank=ind_rank,

@@ -33,17 +33,23 @@ sys.path.insert(0, str(ROOT))
 from screener import fundpanel, sources, store, strategy  # noqa: E402
 
 
-def simulate_trades(sig_idx, codes, arrays, lim, cfg, dates):
-    """逐笔模拟。sig_idx: (行号, 列号, 分数) 列表；返回交易记录列表。"""
-    O, H, L, C, ATR, DEATH, WRSI = arrays
-    xc, bc = cfg["exit"], cfg["backtest"]
-    mult, tdays, tatr, wob = xc["atr_mult"], xc["time_stop_days"], xc["time_stop_atr"], xc["weekly_rsi_overbought"]
+def simulate_trades(sig_idx, codes, arrays, lim, ex, bc, dates):
+    """逐笔模拟。sig_idx: (行号, 列号, 分数) 列表；ex: 卖出规则；bc: 成本参数。返回交易记录列表。
+
+    卖出规则 ex 的键：atr_mult（止损/移动止损倍数）、death_cross（MACD 死叉卖）、
+    weekly_rsi_overbought（周RSI≥此值卖）、time_stop_days/time_stop_atr（时间止损）、
+    take_profit_atr（盘中触及 买入价+N×ATR 止盈）、rsi_exit（日RSI≥此值卖）、max_hold（最多持有天数）。
+    """
+    O, H, L, C, ATR, DEATH, WRSI, RSI = arrays
+    mult = ex["atr_mult"]
+    tdays, tatr = ex.get("time_stop_days"), ex.get("time_stop_atr", 1.0)
+    wob, use_death = ex.get("weekly_rsi_overbought"), ex.get("death_cross", True)
+    tp, rsix, maxh = ex.get("take_profit_atr"), ex.get("rsi_exit"), ex.get("max_hold")
     slip, comm, stamp = bc["slippage"], bc["commission"], bc["stamp_tax"]
     n = C.shape[0]
     trades = []
     for t, j, score in sig_idx:
-        # 下一个有成交的交易日买入
-        e = t + 1
+        e = t + 1                                           # 下一个有成交的交易日开盘买入
         while e < n and np.isnan(O[e, j]):
             e += 1
         if e >= n:
@@ -56,13 +62,13 @@ def simulate_trades(sig_idx, codes, arrays, lim, cfg, dates):
         if not atr0 > 0:
             continue
         stop = entry - mult * atr0
+        target = entry + tp * atr0 if tp else None
         hi = C[e, j]
         exit_px, exit_i, reason = None, None, None
         pending = None                                      # 收盘出的卖出信号，次日开盘执行
         last_c = C[e, j]
         held = 0
         d = e
-        # 买入当天收盘也可能出卖出信号（次日执行）
         while True:
             if d > e:
                 if np.isnan(O[d, j]):                       # 停牌
@@ -71,7 +77,7 @@ def simulate_trades(sig_idx, codes, arrays, lim, cfg, dates):
                         break
                     continue
                 held += 1
-                limit_down = H[d, j] <= last_c * (1 - lim[j] + 0.003)  # 一字跌停
+                limit_down = H[d, j] <= last_c * (1 - lim[j] + 0.003)  # 一字跌停卖不出
                 if not limit_down:
                     if pending:
                         exit_px, exit_i, reason = O[d, j], d, pending
@@ -79,22 +85,28 @@ def simulate_trades(sig_idx, codes, arrays, lim, cfg, dates):
                     if O[d, j] <= stop:
                         exit_px, exit_i, reason = O[d, j], d, "止损(跳空)"
                         break
-                    if L[d, j] <= stop:
+                    if L[d, j] <= stop:                     # 同一天既到止损又到止盈：保守按止损
                         exit_px, exit_i, reason = stop, d, "止损"
                         break
+                    if target is not None and H[d, j] >= target:
+                        exit_px, exit_i, reason = max(O[d, j], target), d, "止盈"
+                        break
                 last_c = C[d, j]
-            # 收盘后
-            c = C[d, j]
+            c = C[d, j]                                     # 收盘后
             hi = max(hi, c)
             if ATR[d, j] > 0:
                 stop = max(stop, hi - mult * ATR[d, j])
             if pending is None:
-                if DEATH[d, j]:
+                if use_death and DEATH[d, j]:
                     pending = "MACD死叉"
-                elif WRSI[d, j] >= wob:
+                elif wob and WRSI[d, j] >= wob:
                     pending = "周RSI超买"
-                elif held >= tdays and c - entry < tatr * atr0:
+                elif rsix and RSI[d, j] >= rsix:
+                    pending = "RSI止盈"
+                elif tdays and held >= tdays and c - entry < tatr * atr0:
                     pending = "时间止损"
+                elif maxh and held >= maxh:
+                    pending = "到期"
             d += 1
             if d >= n:
                 break
@@ -112,44 +124,77 @@ def simulate_trades(sig_idx, codes, arrays, lim, cfg, dates):
     return trades
 
 
-def portfolio(trades: pd.DataFrame, closes: dict, dates, max_pos: int, start_i: int):
-    """按信号日排序、分数优先，模拟最多 max_pos 只持仓的组合（每日按收盘价盯市）。"""
-    by_entry = {i: g.sort_values("score", ascending=False) for i, g in trades.groupby("entry_i")}
-    equity = 1.0
+STRATS = {"O": "原规则"}
+
+
+def strategy_keys(cfg: dict) -> list[str]:
+    return ["O"] + list(cfg.get("strategies", {}).keys())
+
+
+def strategy_name(cfg: dict, k: str) -> str:
+    return "原规则" if k == "O" else f"{k} {cfg['strategies'][k]['name']}"
+
+
+def exit_cfg(cfg: dict, k: str) -> dict:
+    return cfg["exit"] if k == "O" else cfg["strategies"][k]["exit"]
+
+
+def portfolio(trades: pd.DataFrame, closes: dict, dates, max_pos: int, start_i: int,
+              order: str = "random", seed: int = 0):
+    """模拟最多 max_pos 只持仓的组合（每日按收盘价盯市）。同一天信号多于空位时：
+    order="random" 随机挑（默认，避免排序方式影响结论）；order="score" 按总分优先。"""
+    rng = np.random.default_rng(seed)
+    if trades.empty:
+        curve = pd.DataFrame({"date": dates[start_i:], "equity": 1.0, "n": 0}).set_index("date")
+        return curve, trades.iloc[0:0]
+    E = trades["entry_i"].to_numpy()
+    X = trades["exit_i"].to_numpy()
+    R = trades["ret"].to_numpy()
+    P0 = trades["entry"].to_numpy()
+    J = trades["j"].to_numpy()
+    sc = trades["score"].to_numpy()
+    key = rng.random(len(trades)) if order == "random" else -sc + rng.random(len(trades)) * 1e-3
+    by_entry = {}
+    for k in np.argsort(key, kind="stable"):
+        by_entry.setdefault(E[k], []).append(k)
     cash = 1.0
-    pos = []            # dict(trade, alloc)
+    pos = []            # [行号, 资金, 最新价]
     curve = []
     taken = []
     for i in range(start_i, len(dates)):
-        # 1) 今天卖出的（按卖出价结算）
         keep = []
-        for p in pos:
-            tr = p["t"]
-            if tr["exit_i"] == i:
-                cash += p["alloc"] * (1 + tr["ret"])
+        for p in pos:                                   # 1) 今天卖出的（按卖出价结算）
+            if X[p[0]] == i:
+                cash += p[1] * (1 + R[p[0]])
             else:
                 keep.append(p)
         pos = keep
-        # 2) 今天开盘买入的
-        if i in by_entry:
-            free = max_pos - len(pos)
-            if free > 0:
-                mtm = cash + sum(p["alloc"] * p["last"] / p["t"]["entry"] for p in pos)
-                for _, tr in by_entry[i].head(free).iterrows():
-                    alloc = min(mtm / max_pos, cash)
-                    if alloc <= 0:
-                        break
-                    cash -= alloc
-                    pos.append({"t": tr, "alloc": alloc, "last": tr["entry"]})
-                    taken.append(tr)
-        # 3) 收盘盯市
-        for p in pos:
-            c = closes[p["t"]["j"]][i]
+        if i in by_entry and len(pos) < max_pos:        # 2) 今天开盘买入的
+            mtm = cash + sum(p[1] * p[2] / P0[p[0]] for p in pos)
+            for k in by_entry[i][: max_pos - len(pos)]:
+                alloc = min(mtm / max_pos, cash)
+                if alloc <= 0:
+                    break
+                cash -= alloc
+                pos.append([k, alloc, P0[k]])
+                taken.append(k)
+        for p in pos:                                   # 3) 收盘盯市
+            c = closes[J[p[0]]][i]
             if not np.isnan(c):
-                p["last"] = c
-        equity = cash + sum(p["alloc"] * p["last"] / p["t"]["entry"] for p in pos)
-        curve.append((dates[i], equity, len(pos)))
-    return pd.DataFrame(curve, columns=["date", "equity", "n"]).set_index("date"), pd.DataFrame(taken)
+                p[2] = c
+        curve.append((dates[i], cash + sum(p[1] * p[2] / P0[p[0]] for p in pos), len(pos)))
+    return pd.DataFrame(curve, columns=["date", "equity", "n"]).set_index("date"), trades.iloc[taken]
+
+
+def portfolio_mc(trades, closes, dates, max_pos, start_i, runs: int = 10):
+    """随机挑选跑 runs 次，返回 (年化中位数那一次的曲线, 那一次的成交, 各次统计列表)。"""
+    res = []
+    for sd in range(runs):
+        cv, tk = portfolio(trades, closes, dates, max_pos, start_i, "random", sd)
+        res.append((stats_curve(cv["equity"]), cv, tk))
+    res.sort(key=lambda x: x[0]["年化"] if np.isfinite(x[0]["年化"]) else -9)
+    mid = res[len(res) // 2]
+    return mid[1], mid[2], [x[0] for x in res]
 
 
 def stats_curve(eq: pd.Series) -> dict:
@@ -218,8 +263,10 @@ def prepare(cfg: dict, start: pd.Timestamp, end: pd.Timestamp | None = None, wit
                 ind_rank=ind_rank, rsr=rsr, fund=fund, mkt=mkt)
 
 
-def gen_trades(ctx: dict, cfg: dict, start_i: int, chunk: int = 800, verbose: bool = True):
-    """按参数 cfg 生成全部信号并逐笔模拟。返回 (trades, closes)。"""
+def gen_trades(ctx: dict, cfg: dict, start_i: int, chunk: int = 800, verbose: bool = True, which: str = "O"):
+    """按参数 cfg 生成某套标准（which：O 原规则 / A / B / C）的全部信号并逐笔模拟。返回 (trades, closes)。"""
+    buy_key = "buy" if which == "O" else f"buy_{which}"
+    ex = exit_cfg(cfg, which)
     w, dates, codes, names = ctx["w"], ctx["dates"], ctx["codes"], ctx["names"]
     t0 = time.time()
     all_trades = []
@@ -230,14 +277,14 @@ def gen_trades(ctx: dict, cfg: dict, start_i: int, chunk: int = 800, verbose: bo
         fund = {key: v[cc] for key, v in ctx["fund"].items()}
         res = strategy.compute(sub, names=names, factor=ctx["factor"], idx_close=ctx["idx_close"], cfg=cfg,
                                ind_rank=ctx["ind_rank"][cc], rs_rank=ctx["rsr"][cc], fund=fund)
-        buy = res["buy"].values
+        buy = res[buy_key].values
         ti, ji = np.nonzero(buy)
         keep = ti >= start_i
         sig = [(t, j, int(res["score"].values[t, j])) for t, j in zip(ti[keep], ji[keep])]
         arrays = (sub["open"].values, sub["high"].values, sub["low"].values, sub["close"].values,
-                  res["atr"].values, res["death"].values, res["wrsi"].values)
+                  res["atr"].values, res["death"].values, res["wrsi"].values, res["rsi"].values)
         lim = np.array([sources.limit_pct(c, names.get(c, "")) for c in cc])
-        trs = simulate_trades(sig, cc, arrays, lim, cfg, dates)
+        trs = simulate_trades(sig, cc, arrays, lim, ex, cfg["backtest"], dates)
         for tr in trs:
             tr["j"] = k + tr["j"]
         all_trades.extend(trs)
@@ -249,6 +296,46 @@ def gen_trades(ctx: dict, cfg: dict, start_i: int, chunk: int = 800, verbose: bo
                                                "entry", "exit", "ret", "hold", "reason", "score", "j"])
     trades["mkt_ok"] = trades["signal"].map(ctx["mkt"]).fillna(False).astype(bool)
     return trades, closes
+
+
+TRAIN = ("2017-01-01", "2022-12-31")
+VALID = ("2023-01-01", "2099-12-31")
+
+
+def period_stats(trades, closes, ctx, cfg, lo, hi) -> dict:
+    """某段时间内（按信号日）的逐笔统计 + 组合A/B年化与回撤。"""
+    dates = ctx["dates"]
+    t = trades[(trades["signal"] >= pd.Timestamp(lo)) & (trades["signal"] <= pd.Timestamp(hi))]
+    st = trade_stats(t)
+    out = {"n": int(st.get("交易数", 0)), "win": st.get("胜率"), "avg": st.get("平均收益"),
+           "pf": st.get("盈亏比(总盈/总亏)"),
+           "day_avg": float(t.groupby("signal")["ret"].mean().mean()) if len(t) else np.nan,
+           "days": int(t["signal"].nunique()) if len(t) else 0}
+    i0 = int(dates.searchsorted(pd.Timestamp(lo)))
+    i1 = int(dates.searchsorted(pd.Timestamp(hi), side="right")) - 1
+    mp = cfg["backtest"]["max_positions"]
+    for tag, tt in [("A", t), ("B", t[t["mkt_ok"]])]:
+        if tt.empty:
+            out[f"cagr_{tag}"], out[f"mdd_{tag}"] = 0.0, 0.0
+            continue
+        cs, ms = [], []
+        for sd in range(5):
+            curve, _ = portfolio(tt, closes, dates, mp, i0, "random", sd)
+            sc = stats_curve(curve["equity"].iloc[: i1 - i0 + 1])
+            cs.append(sc["年化"])
+            ms.append(sc["最大回撤"])
+        out[f"cagr_{tag}"], out[f"mdd_{tag}"] = float(np.median(cs)), float(np.median(ms))
+    return out
+
+
+def r4(x, nd=4):
+    return None if x is None or (isinstance(x, float) and not np.isfinite(x)) else round(float(x), nd)
+
+
+def yearly(eq: pd.Series) -> dict:
+    y = eq.groupby(eq.index.year).last()
+    prev = pd.concat([pd.Series([eq.iloc[0]], index=[y.index[0] - 1]), y]).shift(1).iloc[1:]
+    return {int(k): r4(v) for k, v in (y / prev - 1).items()}
 
 
 def main():
@@ -263,86 +350,103 @@ def main():
     end = pd.Timestamp(args.end) if args.end else None
     t0 = time.time()
     ctx = prepare(cfg, start, end)
-    dates, codes, idx_close = ctx["dates"], ctx["codes"], ctx["idx_close"]
+    dates, idx_close = ctx["dates"], ctx["idx_close"]
     start_i = int(dates.searchsorted(start))
-    trades, closes = gen_trades(ctx, cfg, start_i, args.chunk)
     mp = cfg["backtest"]["max_positions"]
-    curve_a, taken_a = portfolio(trades, closes, dates, mp, start_i)
-    curve_b, taken_b = portfolio(trades[trades["mkt_ok"]], closes, dates, mp, start_i)
     bench = idx_close.reindex(dates[start_i:]).ffill()
     bench = bench / bench.iloc[0]
 
-    lines = [f"# 回测报告 {dates[start_i].date()} ~ {dates[-1].date()}", "",
-             f"股票池 {len(codes)} 只（今天的上市公司，不含已退市股，结果偏乐观）。参数见 `config.yaml`。", ""]
-    lines += ["## 组合表现（最多持有 %d 只）" % mp, "",
-              "| 方案 | 总收益 | 年化 | 最大回撤 | 夏普 | 实际交易数 |", "| --- | --- | --- | --- | --- | --- |"]
-    for nm, cv, tk in [("A 不看大盘", curve_a, taken_a), ("B 只在沪深300强势时开仓", curve_b, taken_b),
-                       ("沪深300 买入持有", bench.to_frame("equity"), None)]:
-        s = stats_curve(cv["equity"])
-        lines.append(f"| {nm} | {fmtv('', s['总收益'])} | {fmtv('', s['年化'])} | {fmtv('', s['最大回撤'])} | "
-                     f"{fmtv('夏普', s['夏普'])} | {len(tk) if tk is not None else '-'} |")
-    lines += ["", "## 逐年收益", "", "| 年份 | A 不看大盘 | B 大盘过滤 | 沪深300 |", "| --- | --- | --- | --- |"]
-    ya = curve_a["equity"].groupby(curve_a.index.year).last().pct_change()
-    ya.iloc[0] = curve_a["equity"].groupby(curve_a.index.year).last().iloc[0] - 1
-    yb = curve_b["equity"].groupby(curve_b.index.year).last().pct_change()
-    yb.iloc[0] = curve_b["equity"].groupby(curve_b.index.year).last().iloc[0] - 1
-    yi = bench.groupby(bench.index.year).last().pct_change()
-    yi.iloc[0] = bench.groupby(bench.index.year).last().iloc[0] - 1
-    for y in ya.index:
-        lines.append(f"| {y} | {fmtv('', ya[y])} | {fmtv('', yb.get(y))} | {fmtv('', yi.get(y))} |")
-    lines += ["", "## 全部信号逐笔统计（不受持仓数限制）", "", kv_table(trade_stats(trades))]
-    lines += ["### 按总分", "", "| 总分 | 交易数 | 胜率 | 平均收益 |", "| --- | --- | --- | --- |"]
-    for s, g in trades.groupby("score"):
-        st = trade_stats(g)
-        lines.append(f"| {s} | {st['交易数']} | {fmtv('', st['胜率'])} | {fmtv('', st['平均收益'])} |")
-    lines += ["", "### 按大盘环境", "", "| 大盘 | 交易数 | 胜率 | 平均收益 |", "| --- | --- | --- | --- |"]
-    for s, g in trades.groupby("mkt_ok"):
-        st = trade_stats(g)
-        lines.append(f"| {'强势' if s else '弱势'} | {st['交易数']} | {fmtv('', st['胜率'])} | {fmtv('', st['平均收益'])} |")
-    lines += ["", "### 卖出原因", "", "| 原因 | 次数 | 平均收益 |", "| --- | --- | --- |"]
-    for s, g in trades.groupby("reason"):
-        lines.append(f"| {s} | {len(g)} | {fmtv('', g['ret'].mean())} |")
-    lines += ["", "### 按年份（逐笔）", "", "| 年份 | 交易数 | 胜率 | 平均收益 |", "| --- | --- | --- | --- |"]
-    for y, g in trades.groupby(pd.to_datetime(trades["signal"]).dt.year):
-        st = trade_stats(g)
-        lines.append(f"| {y} | {st['交易数']} | {fmtv('', st['胜率'])} | {fmtv('', st['平均收益'])} |")
-    lines += ["", "## 说明", "",
-              "- 成交：信号次日开盘买入（开盘涨停跳过），T+1，止损触及按止损价卖出，一字跌停顺延。",
-              "- 成本：佣金 0.025%×2，印花税 0.05%，滑点 0.1%×2。",
-              "- 回测不含融资余额、资金流加分（没有历史数据）。",
-              f"- 用时 {time.time() - t0:.0f} 秒。"]
-    text = "\n".join(lines) + "\n"
-    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-    Path(args.out).write_text(text, encoding="utf-8")
-    trades.drop(columns=["j", "entry_i", "exit_i"]).to_csv(Path(args.out).with_suffix(".trades.csv"),
-                                                           index=False, encoding="utf-8-sig")
-    curve_a.join(curve_b, rsuffix="_mkt").to_csv(Path(args.out).with_suffix(".equity.csv"), encoding="utf-8-sig")
+    results, all_trades = [], []
+    for k in strategy_keys(cfg):
+        name = strategy_name(cfg, k)
+        trades, closes = gen_trades(ctx, cfg, start_i, args.chunk, verbose=False, which=k)
+        cA, tA, mcA = portfolio_mc(trades, closes, dates, mp, start_i)
+        cB, tB, mcB = portfolio_mc(trades[trades["mkt_ok"]], closes, dates, mp, start_i)
+        res = {"key": k, "name": name, "trades": trades, "cA": cA, "cB": cB, "nA": len(tA), "nB": len(tB),
+               "rangeB": (min(x["总收益"] for x in mcB), max(x["总收益"] for x in mcB)),
+               "train": period_stats(trades, closes, ctx, cfg, *TRAIN),
+               "valid": period_stats(trades, closes, ctx, cfg, *VALID)}
+        results.append(res)
+        tt = trades.drop(columns=["j", "entry_i", "exit_i"]).copy()
+        tt.insert(0, "strategy", name)
+        all_trades.append(tt)
+        print(f"{name}: {len(trades)} 笔, 用时 {time.time() - t0:.0f}s", flush=True)
 
-    # 仪表盘用的数据
-    def r(x, nd=4):
-        return None if x is None or (isinstance(x, float) and not np.isfinite(x)) else round(float(x), nd)
+    P = lambda x, nd=2: fmtv("", x) if nd == 2 else ("-" if x is None or (isinstance(x, float) and not np.isfinite(x)) else f"{x * 100:.{nd}f}%")  # noqa: E731
+    L = [f"# 回测报告 {dates[start_i].date()} ~ {dates[-1].date()}", "",
+         f"股票池 {len(ctx['codes'])} 只（今天的上市公司，不含已退市股，结果偏乐观）。参数见 `config.yaml`。",
+         "组合：最多同时持有 %d 只，每只用开仓时总资产的 1/%d；同一天信号多于空位时随机挑，跑 10 次取年化中位数。"
+         "A = 不看大盘；B = 只在沪深300强势时开仓。" % (mp, mp), "",
+         "## 组合表现", "",
+         "| 标准 | 组合A总收益 | 组合A年化 | 组合A最大回撤 | 组合B总收益 | 组合B年化 | 组合B最大回撤 | 组合B夏普 | 组合B交易数 | 组合B总收益范围（10次） |",
+         "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+    for r in results:
+        a, b = stats_curve(r["cA"]["equity"]), stats_curve(r["cB"]["equity"])
+        L.append(f"| {r['name']} | {P(a['总收益'])} | {P(a['年化'])} | {P(a['最大回撤'])} | {P(b['总收益'])} | "
+                 f"{P(b['年化'])} | {P(b['最大回撤'])} | {fmtv('夏普', b['夏普'])} | {r['nB']} | "
+                 f"{P(r['rangeB'][0])} ~ {P(r['rangeB'][1])} |")
+    sb = stats_curve(bench)
+    L.append(f"| 沪深300 买入持有 | {P(sb['总收益'])} | {P(sb['年化'])} | {P(sb['最大回撤'])} | | | | | | |")
+    L += ["", f"## 训练期（{TRAIN[0]}~{TRAIN[1]}）与验证期（{VALID[0]}~）逐笔", "",
+          "\"按天平均\"：先算每个信号日所有信号的平均收益，再对这些天取平均，避免大跌后反弹日几百个信号扎堆把平均拉高。", "",
+          "| 标准 | 训练笔数 | 胜率 | 平均每笔 | 按天平均 | 盈亏比 | 验证笔数 | 胜率 | 平均每笔 | 按天平均 | 盈亏比 |",
+          "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+    for r in results:
+        t, v = r["train"], r["valid"]
+        L.append(f"| {r['name']} | {t['n']} | {P(t['win'], 1)} | {P(t['avg'])} | {P(t['day_avg'])} | "
+                 f"{fmtv('盈亏比(总盈/总亏)', t['pf'])} | {v['n']} | {P(v['win'], 1)} | {P(v['avg'])} | {P(v['day_avg'])} | "
+                 f"{fmtv('盈亏比(总盈/总亏)', v['pf'])} |")
+    L += ["", "## 组合B 逐年收益", "", "| 年份 | " + " | ".join(r["name"] for r in results) + " | 沪深300 |",
+          "| --- |" + " --- |" * (len(results) + 1)]
+    ys = [yearly(r["cB"]["equity"]) for r in results]
+    yi = yearly(bench)
+    for y in yi:
+        L.append(f"| {y} | " + " | ".join(P(x.get(y)) for x in ys) + f" | {P(yi[y])} |")
+    for r in results:
+        tr = r["trades"]
+        L += ["", f"## {r['name']}", "", kv_table(trade_stats(tr)), "| 卖出原因 | 次数 | 平均收益 |", "| --- | --- | --- |"]
+        for k2, g in tr.groupby("reason"):
+            L.append(f"| {k2} | {len(g)} | {P(g['ret'].mean())} |")
+    L += ["", "## 说明", "",
+          "- 成交：信号次日开盘买入（开盘涨停跳过），T+1，止损/止盈触及按该价卖出（同一天都触及按止损算），一字跌停顺延。",
+          "- 成本：佣金 0.025%×2，印花税 0.05%，滑点 0.1%×2。基本面按法定披露截止日使用。",
+          "- 回测不含融资余额、资金流、质押、股东户数（没有历史数据）。",
+          f"- 用时 {time.time() - t0:.0f} 秒。"]
+    text = "\n".join(L) + "\n"
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    pd.concat(all_trades).to_csv(out.with_suffix(".trades.csv"), index=False, encoding="utf-8-sig")
+    eq = pd.DataFrame({f"{r['key']}_{t}": r[f"c{t}"]["equity"] for r in results for t in "AB"})
+    eq["I"] = bench
+    eq.to_csv(out.with_suffix(".equity.csv"), encoding="utf-8-sig")
 
-    def grp(by, label=lambda k: str(k)):
-        out = []
-        for k, g in trades.groupby(by):
+    def grp(tr, by, label=lambda k: str(k)):
+        res = []
+        for k2, g in tr.groupby(by):
             st = trade_stats(g)
-            out.append({"k": label(k), "n": st["交易数"], "win": r(st["胜率"]), "avg": r(st["平均收益"])})
-        return out
-
-    eq = pd.DataFrame({"A": curve_a["equity"], "B": curve_b["equity"], "I": bench}).dropna()
-    js = {
-        "period": [str(dates[start_i].date()), str(dates[-1].date())], "max_positions": mp,
-        "summary": [{"name": nm, **{k: r(v) for k, v in stats_curve(cv).items()},
-                     "trades": len(tk) if tk is not None else None}
-                    for nm, cv, tk in [("A 不看大盘", curve_a["equity"], taken_a),
-                                       ("B 大盘过滤", curve_b["equity"], taken_b),
-                                       ("沪深300", bench, None)]],
-        "trade_stats": {k: r(v) for k, v in trade_stats(trades).items()},
-        "by_score": grp("score"), "by_market": grp("mkt_ok", lambda k: "强势" if k else "弱势"),
-        "by_reason": grp("reason"), "by_year": grp(pd.to_datetime(trades["signal"]).dt.year),
-        "equity": [[d.strftime("%Y-%m-%d"), r(a), r(b), r(i)] for d, (a, b, i) in eq.iterrows()],
-    }
-    Path(args.out).with_suffix(".json").write_text(json.dumps(js, ensure_ascii=False), encoding="utf-8")
+            res.append({"k": label(k2), "n": st["交易数"], "win": r4(st["胜率"]), "avg": r4(st["平均收益"])})
+        return res
+    js = {"period": [str(dates[start_i].date()), str(dates[-1].date())], "max_positions": mp,
+          "train": TRAIN, "valid": [VALID[0], str(dates[-1].date())],
+          "bench": {"summary": {k: r4(v) for k, v in sb.items()}, "yearly": yi},
+          "equity_dates": [d.strftime("%Y-%m-%d") for d in eq.index], "bench_equity": [r4(x) for x in bench.values],
+          "strategies": []}
+    for r, yB in zip(results, ys):
+        tr = r["trades"]
+        js["strategies"].append({
+            "key": r["key"], "name": r["name"],
+            "summary": {t: {**{k: r4(v) for k, v in stats_curve(r[f"c{t}"]["equity"]).items()}, "trades": r[f"n{t}"]}
+                        for t in "AB"},
+            "train": {k: r4(v) if isinstance(v, float) else v for k, v in r["train"].items()},
+            "valid": {k: r4(v) if isinstance(v, float) else v for k, v in r["valid"].items()},
+            "trade_stats": {k: r4(v) for k, v in trade_stats(tr).items()},
+            "yearly_B": yB, "by_reason": grp(tr, "reason"), "by_score": grp(tr, "score"),
+            "by_market": grp(tr, "mkt_ok", lambda k: "强势" if k else "弱势"),
+            "by_year": grp(tr, pd.to_datetime(tr["signal"]).dt.year),
+            "equity_A": [r4(x) for x in r["cA"]["equity"].values], "equity_B": [r4(x) for x in r["cB"]["equity"].values],
+        })
+    out.with_suffix(".json").write_text(json.dumps(js, ensure_ascii=False, default=float), encoding="utf-8")
     print(text)
 
 

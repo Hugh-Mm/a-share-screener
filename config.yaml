@@ -37,6 +37,31 @@ exit:
   weekly_rsi_overbought: 70
   daily_rsi_overbought: 70 # 只做提示，不强制卖出
 
+# 三套选股标准（实盘分别列出名单；回测和原规则对比）
+strategies:
+  A:
+    name: 趋势回调
+    touch_ma: 20             # 近 lookback 天最低价碰到 20 日均线（误差 touch_tol）
+    touch_tol: 0.01
+    rsi_low: 35              # 近 lookback 天 RSI 最低值在 35~55（回调但没有崩）
+    rsi_high: 55
+    shrink_ratio: 0.8        # 缩量：前 5 日均量 < 前 20 日均量 × 0.8
+    vol_ratio: 1.2           # 触发：收盘 > 昨日最高价且 > 5 日均线，量比 > 1.2
+    exit: {atr_mult: 3.0, death_cross: true, weekly_rsi_overbought: 70, time_stop_days: 10, time_stop_atr: 1.0}
+  B:
+    name: 超跌反弹
+    ma_long: 250             # 250 日均线不低于 20 天前（排除长期下跌）
+    oversold: 30             # 近 lookback 天 RSI < 30 或底背离
+    exit: {atr_mult: 1.5, take_profit_atr: 2.0, rsi_exit: 60, max_hold: 5, death_cross: false}
+  C:
+    name: 放量突破
+    box_days: 20             # 前 20 日箱体
+    box_max_range: 0.15      # 箱体（最高-最低）/ 收盘 ≤ 15%
+    vol_ratio: 1.5           # 触发：收盘突破箱体最高价，量比 > 1.5
+    rsi_min: 50
+    rsi_max: 70
+    exit: {atr_mult: 3.0, death_cross: true, weekly_rsi_overbought: 70, time_stop_days: 10, time_stop_atr: 1.0}
+
 strength:
   rs_rank_min: 0           # 相对强度：过去 rs_days 天涨幅的全市场百分位 ≥ 此值（0 = 不限制；0.8 = 前 20%）
   rs_days: 120

@@ -14,7 +14,7 @@ COLS = ["code", "name", "industry", "price", "chg", "amt20", "rsi", "rsi5", "wrs
         "ma_dist", "oversold", "div", "vol_ratio", "ret20", "ind_rank", "rs", "score", "filt",
         "atr", "ma_w", "buy", "watch", "margin5", "flow", "prev_close",
         "rs_rank", "loss_streak", "last_dedt", "dedt_yoy", "rev_yoy", "float_mv", "gw_ratio", "unlock30",
-        "pledge", "holders_chg", "holders_down", "turn", "excl"]
+        "pledge", "holders_chg", "holders_down", "turn", "excl", "sA", "sB", "sC"]
 
 
 def _r(x, nd=2):
@@ -29,7 +29,13 @@ def _r(x, nd=2):
 
 def write(*, now, mode, w, res, qi, fac_now, ind_map, names, mkt_series, mchg, flows,
           buy_codes, watch_codes, notes, mlabel, cfg, fund=None, extras=None, finfo=None,
-          turn_codes=(), fc_codes=()) -> Path:
+          turn_codes=(), fc_codes=(), strat=None) -> Path:
+    strat = strat or {}
+    sets = {k: (set(b), set(wl)) for k, (b, wl) in strat.items()}
+
+    def stag(k, c):
+        b, wl = sets.get(k, (set(), set()))
+        return "buy" if c in b else "watch" if c in wl else ""
     fund, extras = fund or {}, extras or {}
     finfo = finfo if finfo is not None else pd.DataFrame()
     fcfg = cfg.get("fundamental", {})
@@ -96,6 +102,7 @@ def write(*, now, mode, w, res, qi, fac_now, ind_map, names, mkt_series, mchg, f
             _r(fi.get("dedt_yoy", np.nan) / 1e8, 2), _r(fi.get("rev_yoy"), 3),
             _r(F["float_mv"].get(c, np.nan) / 1e8, 1), _r(fi.get("gw_ratio"), 3), _r(F["unlock_ratio"].get(c), 3),
             _r(pledge.get(c), 3), _r(hchg.get(c), 4), bool(hdown.get(c, False)), c in turn_set, excl,
+            stag("A", c), stag("B", c), stag("C", c),
         ])
 
     # 行业强度：各行业 20 日涨幅中位数
@@ -140,6 +147,9 @@ def write(*, now, mode, w, res, qi, fac_now, ind_map, names, mkt_series, mchg, f
                                                "mcap_filter", "min_float_mv", "unlock_filter", "unlock_max_ratio",
                                                "pledge_filter", "pledge_max"]},
         "rs_rank_min": cfg.get("strength", {}).get("rs_rank_min", 0), "setup": cfg["daily"].get("setup", "rsi"),
+        "strategies": {k: {"name": v["name"], "exit": v["exit"],
+                           **{p: v[p] for p in v if p not in ("name", "exit")}}
+                       for k, v in cfg.get("strategies", {}).items()},
     }
     OUT.mkdir(exist_ok=True)
     p = OUT / "latest.json"

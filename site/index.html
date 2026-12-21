@@ -30,10 +30,12 @@
     <section id="tab-signals" class="tab on">
       <div class="tiles" id="tiles"></div>
       <div class="note" id="intraday-note" hidden>盘中数据：今天的K线还没走完，信号到收盘可能变化。</div>
-      <h2>买入信号</h2>
+      <div class="note" id="bt-warn"></div>
+      <div id="strats"></div>
+      <h2>原规则（对照）：买入信号</h2>
       <p class="hint" id="buy-hint">周线向上（收盘在20周均线上方且均线向上）+ 近5日 RSI&lt;30 或底背离 + 今天 MACD 金叉 + 放量。点一行看K线。</p>
       <div class="tbl-wrap"><table id="buy-table"></table></div>
-      <h2>观察名单</h2>
+      <h3>原规则：观察名单</h3>
       <p class="hint">满足周线趋势和超卖/背离，还在等金叉。</p>
       <div class="tbl-wrap"><table id="watch-table"></table></div>
       <div class="notes" id="notes"></div>
@@ -52,6 +54,8 @@
     <section id="tab-all" class="tab">
       <div class="filters">
         <input id="f-q" type="search" placeholder="代码或名称">
+        <select id="f-sig"><option value="">全部信号</option><option value="O">原规则信号</option>
+          <option value="A">A 趋势回调</option><option value="B">B 超跌反弹</option><option value="C">C 放量突破</option></select>
         <select id="f-ind"><option value="">全部行业</option></select>
         <label><input type="checkbox" id="f-filt" checked> 通过基础过滤</label>
         <label><input type="checkbox" id="f-trend"> 周线向上</label>
@@ -100,7 +104,10 @@
 
     <!-- 回测 -->
     <section id="tab-bt" class="tab">
-      <h2>组合净值</h2>
+      <h2>各选股标准对比</h2>
+      <p class="hint" id="cmp-hint"></p>
+      <div class="tbl-wrap"><table id="bt-cmp"></table></div>
+      <h2>组合净值（只在大盘强势时开仓）</h2>
       <p class="hint" id="bt-hint"></p>
       <div class="legend" id="bt-legend"></div>
       <div class="chart" id="bt-chart"></div>
@@ -111,6 +118,7 @@
       <h3>依次叠加</h3>
       <div class="tbl-wrap"><table id="exp-steps"></table></div>
       <div class="notes" id="exp-final"></div>
+      <div class="filters"><label>查看明细：<select id="bt-pick"></select></label></div>
       <div class="grid2">
         <div><h3>逐年（逐笔）</h3><div class="tbl-wrap"><table id="bt-year"></table></div></div>
         <div><h3>按总分</h3><div class="tbl-wrap"><table id="bt-score"></table></div>

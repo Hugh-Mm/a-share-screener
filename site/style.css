@@ -9,6 +9,7 @@
   --series-1: #257de0;
   --series-2: #f47230;
   --series-3: #00b894;
+  --series-4: #f2a600;
   --up: #dc3c3d;      /* A股习惯：红涨 */
   --down: #0aac23;    /* 绿跌 */
   --accent-bg: #eef5fd;
@@ -25,6 +26,7 @@
     --series-1: #338ced;
     --series-2: #e76624;
     --series-3: #00a888;
+    --series-4: #d28e05;
     --up: #eb6263;
     --down: #0aac23;
     --accent-bg: #16263a;
@@ -116,3 +118,5 @@ button.ghost { background: var(--surface-1); color: var(--text-primary); border-
 .notes { margin-top: 16px; color: var(--text-secondary); font-size: 13px; }
 footer { padding: 16px 20px 30px; color: var(--text-secondary); font-size: 12px; }
 footer a { color: var(--series-1); }
+details.watch { margin: 6px 0 4px; }
+details.watch summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; padding: 4px 0; }

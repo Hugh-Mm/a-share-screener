@@ -174,6 +174,10 @@ def quotes(codes: list[str], batch: int = 60) -> pd.DataFrame:
     if df.empty:
         return df
     df["dt"] = pd.to_datetime(df["ts"], format="%Y%m%d%H%M%S", errors="coerce")
+    # 成交量统一成"手"：科创板等返回的是"股"。用 成交额/(成交量×价格) 判断：≈1 是股，≈100 是手
+    ratio = df["amount"] / (df["volume"] * df["price"])
+    in_shares = ratio < 10
+    df.loc[in_shares, "volume"] = df.loc[in_shares, "volume"] / 100
     return df
 
 

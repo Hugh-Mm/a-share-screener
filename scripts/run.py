@@ -234,10 +234,19 @@ def main() -> int:
     watch_codes = [c for c in res["watch"].columns if bool(res["watch"].at[last, c])]
     pledge = extras.get("pledge", pd.Series(dtype=float))
     holders_down = extras.get("holders_down", pd.Series(dtype=bool))
+    bad = set()
     if fcfg.get("pledge_filter") and not pledge.empty:      # 质押只有最新数据，只在实盘过滤
         bad = set(pledge[pledge > fcfg.get("pledge_max", 0.5)].index)
         buy_codes = [c for c in buy_codes if c not in bad]
         watch_codes = [c for c in watch_codes if c not in bad]
+    # 三套标准 A/B/C
+    strat = {}
+    for k in cfg.get("strategies", {}):
+        bk, wk = f"buy_{k}", f"watch_{k}"
+        if bk not in res:
+            continue
+        strat[k] = ([c for c in res[bk].columns if bool(res[bk].at[last, c]) and c not in bad],
+                    [c for c in res[wk].columns if bool(res[wk].at[last, c]) and c not in bad])
 
     # 扭亏名单：财报扭亏（基础过滤内）+ 业绩预告扭亏
     turn_codes = []
@@ -250,8 +259,9 @@ def main() -> int:
     if not bool(mkt["ok"]) and cfg["market"]["weak_action"] == "block":
         notes.append("大盘弱势且设置为 block：不出买入信号。")
         buy_codes = []
+        strat = {k: ([], wl) for k, (_, wl) in strat.items()}
 
-    extra_codes = list(dict.fromkeys(buy_codes + hold_codes))
+    extra_codes = list(dict.fromkeys(buy_codes + [c for b, _ in strat.values() for c in b] + hold_codes))
     mchg, mlabel = (margin_change(dates, cfg["score"]["margin_days"]) if extra_codes
                     else (pd.Series(dtype=float), "-"))
     flows = {}
@@ -305,6 +315,33 @@ def main() -> int:
     for r in watch_rows:
         r.pop("_s")
 
+    # 三套标准的名单
+    strat_rows = {}
+    for k, (bl, wl) in strat.items():
+        sx = cfg["strategies"][k]
+        ex = sx["exit"]
+        rows = []
+        for c in bl:
+            p = qi.at[c, "price"]
+            atr_raw = raw(at("atr", c), c)
+            m = mchg.get(c, np.nan)
+            fl = flows.get(c)
+            score = int(at("score", c)) + int(m > 0 if not np.isnan(m) else 0) + int((fl or 0) > 0) \
+                + int(bool(cfg["score"].get("holders_down")) and bool(holders_down.get(c, False)))
+            row = {"_s": (score, -at("rsi", c)) if k != "B" else (-at("rsi", c), score),
+                   "代码": c, "名称": names.get(c, ""), "现价": fmt(p),
+                   "涨跌": fmt(p / qi.at[c, "prev_close"] - 1, 2, True), "RSI": fmt(at("rsi", c), 0),
+                   "量比": fmt(w["volume"].at[last, c] / at("vol_ma", c), 2), "行业": ind_map.get(c, "-"),
+                   "跑赢大盘": "是" if at("rs_ok", c) else "", "总分": score,
+                   "止损价": fmt(p - ex["atr_mult"] * atr_raw)}
+            if ex.get("take_profit_atr"):
+                row["止盈价"] = fmt(p + ex["take_profit_atr"] * atr_raw)
+            rows.append(row)
+        rows.sort(key=lambda r: tuple(-x if np.isfinite(x) else 9e9 for x in r["_s"]))
+        for r in rows:
+            r.pop("_s")
+        strat_rows[k] = (rows, wl)
+
     # ---- 持仓股
     hold_rows, alerts = [], []
     for h in holdings:
@@ -357,7 +394,8 @@ def main() -> int:
         site_data.write(now=now, mode=mode, w=w, res=res, qi=qi, fac_now=fac_now, ind_map=ind_map, names=names,
                         mkt_series=strategy.market_state(idx_close, cfg["market"]["weekly_ma"]), mchg=mchg,
                         flows=flows, buy_codes=buy_codes, watch_codes=watch_codes, notes=notes, mlabel=mlabel,
-                        cfg=cfg, fund=fund, extras=extras, finfo=finfo, turn_codes=turn_codes, fc_codes=fc_codes)
+                        cfg=cfg, fund=fund, extras=extras, finfo=finfo, turn_codes=turn_codes, fc_codes=fc_codes,
+                        strat=strat)
     except Exception as e:
         print("仪表盘数据生成失败：", e)
 
@@ -381,6 +419,19 @@ def main() -> int:
               md_table(buy_rows),
               f"融资余额对比：{mlabel}", "",
               f"## 观察名单（等待金叉，前 {len(watch_rows)} 只）", "", md_table(watch_rows)]
+    btj = {}
+    try:
+        import json as _json
+        btj = {x["key"]: x for x in _json.loads((REPORTS / "backtest.json").read_text(encoding="utf-8"))["strategies"]}
+    except Exception:
+        pass
+    for k, (rows, wl) in strat_rows.items():
+        sx = cfg["strategies"][k]
+        b = btj.get(k, {}).get("summary", {}).get("B")
+        warn = (f"回测（2017 至今，只在大盘强势时开仓、最多持有 10 只）：总收益 {fmt(b['总收益'], 1, True)}，"
+                f"最大回撤 {fmt(b['最大回撤'], 1, True)}。" if b else "")
+        lines += [f"## 标准 {k} {sx['name']}：买入信号 {len(rows)} 只，观察 {len(wl)} 只", "",
+                  warn + "名单只是规则筛出的候选，不是投资建议。", "", md_table(rows[:30])]
     turn_rows = []
     for c in dict.fromkeys(turn_codes + fc_codes):
         fi = finfo.loc[c] if c in finfo.index else {}
