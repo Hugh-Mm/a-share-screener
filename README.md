@@ -136,7 +136,7 @@ pip install -r requirements.txt
 python scripts/backtest.py --start 2018-01-01
 ```
 
-回测局限：股票池是今天的上市公司（不含已退市股，结果偏乐观）；ST 按现在的名字判断；融资余额、资金流没有历史数据，不计分。
+回测局限：股票池是今天的上市公司（不含已退市股，结果偏乐观）；ST 按现在的名字判断；融资余额、资金流不计分（后来找到了历史数据，单独测过，对收益没有帮助，见 [`reports/flow_test.md`](reports/flow_test.md)）。
 
 ## 本地手动运行
 

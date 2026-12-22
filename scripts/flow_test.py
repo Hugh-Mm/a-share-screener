@@ -70,8 +70,12 @@ def prep():
     PX = pd.DataFrame(px).reindex(dates).ffill()
     cs = [c for c in S.columns if c in PX]
     S, PX = S[cs], PX[cs]
-    r1, r2 = S / S.shift(1), PX / PX.shift(1)
-    split = ((r1 > 1.3) | (r1 < 0.77)) & ((r1 * r2 - 1).abs() < 0.15)          # 份额折算，不是申赎
+    r1 = S / S.shift(1)
+    # 份额折算（1 份拆成 3 份之类）不是申赎：份额常比价格早一天变，所以和当天、后两天的价格跳变都对一下
+    split = pd.DataFrame(False, index=S.index, columns=S.columns)
+    for k in (-1, 0, 1, 2):
+        q = PX.shift(-k) / PX.shift(-k + 1)
+        split |= ((r1 > 1.25) | (r1 < 0.8)) & ((q > 1.25) | (q < 0.8)) & ((r1 * q - 1).abs() < 0.3)
     flow = ((S - S.shift(1)) * PX * 1e4).where(~split, 0.0)                     # 元
     flow = flow.where((S.shift(1) > 0) & (r1 < 5))                             # 新上市头一天不算
     broad = [c for c in cs if BROAD.search(nm[c])]
