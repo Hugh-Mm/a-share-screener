@@ -252,6 +252,10 @@ def index_history(start: str = "2016-01-01") -> pd.DataFrame:
         pass
     parts = [raw_history("sh000300", n=2000, start=start, end="2019-12-31"),
              raw_history("sh000300", n=2000, start="2020-01-01", end=date.today().isoformat())]
+    parts = [p for p in parts if not p.empty]        # 空表会把日期列变成 object，后面按周聚合会崩
+    if not parts:
+        return pd.DataFrame({"date": pd.to_datetime([]), **{k: pd.Series(dtype=float) for k in
+                                                            ("open", "close", "high", "low", "volume")}})
     return pd.concat(parts).drop_duplicates("date").sort_values("date").reset_index(drop=True)
 
 
