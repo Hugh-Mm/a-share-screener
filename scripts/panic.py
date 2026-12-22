@@ -227,15 +227,15 @@ def main():
         js = [pd.Series(x[0], index=sd) for x in pool.map(sa.run_one, [("a2", 5, s) for s in range(RUNS)], chunksize=10)]
     print(f"小账户 {time.time() - tt:.0f}s", flush=True)
 
-    # ---- 3. 和净水回踩搭配
+    # ---- 3. 和静水回踩搭配
     base = curves[next(iter(V))]
     flat = pd.Series(1.0, index=sd)
-    L += ["", "## 三、和净水回踩（5 只）搭配，资金分开、每月再平衡（中位）", "",
+    L += ["", "## 三、和静水回踩（5 只）搭配，资金分开、每月再平衡（中位）", "",
           "| 组合 | 训练年化 | 验证年化 | 全程年化 | 最大回撤 | 夏普 |", "| --- | --- | --- | --- | --- | --- |"]
-    for lab, es in {"净水回踩 100%": js, "净水 80% + 现金 20%": [mix(a, flat, .8) for a in js],
-                    "净水 80% + 恐慌抄底 20%": [mix(a, b, .8) for a, b in zip(js, base)],
-                    "净水 60% + 现金 40%": [mix(a, flat, .6) for a in js],
-                    "净水 60% + 恐慌抄底 40%": [mix(a, b, .6) for a, b in zip(js, base)]}.items():
+    for lab, es in {"静水回踩 100%": js, "静水 80% + 现金 20%": [mix(a, flat, .8) for a in js],
+                    "静水 80% + 恐慌抄底 20%": [mix(a, b, .8) for a, b in zip(js, base)],
+                    "静水 60% + 现金 40%": [mix(a, flat, .6) for a in js],
+                    "静水 60% + 恐慌抄底 40%": [mix(a, b, .6) for a, b in zip(js, base)]}.items():
         S = pd.DataFrame([stats(e) for e in es]).median()
         L.append(f"| {lab} | {P(S.train)} | {P(S.valid)} | **{P(S.cagr)}** | {P(S.mdd)} | {S.sharpe:.2f} |")
     cor = np.median([a.pct_change().corr(b.pct_change()) for a, b in zip(js, base)])

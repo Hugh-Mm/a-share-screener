@@ -5,7 +5,7 @@
     python scripts/flow_test.py prep      # 合成市场级序列和个股矩阵
     python scripts/flow_test.py market    # 市场级：资金指标 → 之后大盘、恐慌日反弹
     python scripts/flow_test.py stock     # 个股级：主力资金、融资因子
-    python scripts/flow_test.py overlay   # 加到净水回踩、独立思考上，收益有没有变化
+    python scripts/flow_test.py overlay   # 加到静水回踩、独立思考上，收益有没有变化
 可用时间：ETF 份额、融资余额第二天早上才公布，决策时只用前一天的；主力资金当天收盘后可用。
 训练期 2017–2022，验证期 2023 至今。需要先跑 scripts/short_factors.py prep、scripts/js_opt.py prep。
 """
@@ -288,7 +288,7 @@ def overlay():
         rs = p.map(sa.run_one, jobs, chunksize=15)
         Q = pd.DataFrame([dict(k=a[0], **stats(pd.Series(r[0], index=sd))) for a, r in zip(jobs, rs)]).groupby("k", sort=False).median()
         ref = Q.loc["基准"]
-        print("一、净水回踩 5 只账户（60 次中位）；✓ = 两段年化都不降且回撤不变大")
+        print("一、静水回踩 5 只账户（60 次中位）；✓ = 两段年化都不降且回撤不变大")
         for k, q in Q.iterrows():
             ok = q.train >= ref.train and q.valid >= ref.valid and q.mdd >= ref.mdd and k != "基准"
             print(f"{k} | 训{P(q.train, 1)} 验{P(q.valid, 1)} 全{P(q.cagr, 1)} 回撤{P(q.mdd, 1)} | {jo.line(jo.met(J, V[k]))}{' ✓' if ok else ''}")

@@ -2,7 +2,7 @@
 
     python scripts/vote_score.py votes      # 每一票、每个大类、总分：投"多"的之后是不是真的更好
     python scripts/vote_score.py combos     # 用这些票搭新组合（方向和搭配由训练期决定，逐年滚动检验）
-    python scripts/vote_score.py overlay    # 加到净水回踩、独立思考、压舱石上
+    python scripts/vote_score.py overlay    # 加到静水回踩、独立思考、压舱石上
 每票：多 = +1，空 = −1，中性 = 0。阈值按常见用法先定好，不调参。
 需要 short_factors.py prep、flow_test.py prep、combo_search.py prep、js_opt.py prep 的缓存。
 """
@@ -201,7 +201,7 @@ def overlay():
                 ok = r[0] > ref[0] and r[1] > ref[1] and r[3] >= ref[3] - .001
                 print(f"  {k} | 训{q1(r[0])} 验{q1(r[1])} 全{q1(r[2])} 回撤{q1(r[3])}{' ✓' if ok else ''}")
         print("  达标（两段年化都更高、回撤不变大）：", sum(r[0] > ref[0] and r[1] > ref[1] and r[3] >= ref[3] - .001 for k, r in res.items()), "/", len(res) - 1)
-    # 净水回踩
+    # 静水回踩
     J = jo.load()
     sa.G.update(J["D"])
     sa.G["现在的规则"] = J["full"]
@@ -212,7 +212,7 @@ def overlay():
         rs = p.map(sa.run_one, [(k, 5, i) for k in names for i in range(60)], chunksize=15)
     st = [stats(pd.Series(r[0], index=sd)) for r in rs]
     med = lambda z: tuple(np.median([s[k] for s in z]) for k in ("train", "valid", "cagr", "mdd"))  # noqa: E731
-    table("净水回踩（5 只账户，60 次中位）", {k: med(st[i * 60:(i + 1) * 60]) for i, k in enumerate(names)})
+    table("静水回踩（5 只账户，60 次中位）", {k: med(st[i * 60:(i + 1) * 60]) for i, k in enumerate(names)})
     # 独立思考
     ev = np.array(pn.ep_dates(K["ndt"] >= 50, s0, n, 10))
     sc = ft.tops(K)

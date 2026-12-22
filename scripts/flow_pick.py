@@ -5,7 +5,7 @@
     python scripts/flow_pick.py support    # 宽基 ETF 大额申购日
     python scripts/flow_pick.py mine       # 把"主力流入最多"当排雷条件
 需要先有 combo_search.py prep、short_factors.py prep、flow_test.py prep 的缓存。
-股票池、成本、调仓办法同 scripts/combo_search.py（不含创业板、ST、净水回踩因子池；前 20 名等权；一买一卖 0.3%）。
+股票池、成本、调仓办法同 scripts/combo_search.py（不含创业板、ST、静水回踩因子池；前 20 名等权；一买一卖 0.3%）。
 """
 from __future__ import annotations
 
@@ -268,7 +268,7 @@ def mine():
     with mp.get_context("fork").Pool(4) as p:
         rs = p.map(sa.run_one, jobs, chunksize=25)
     Q = pd.DataFrame([dict(k=a[0], **stats(pd.Series(r[0], index=sd))) for a, r in zip(jobs, rs)]).groupby("k", sort=False).median()
-    print("\n二、净水回踩 5 只账户")
+    print("\n二、静水回踩 5 只账户")
     for k, q in Q.iterrows():
         print(f"{k} | 训{q1(q.train)} 验{q1(q.valid)} 全{q1(q.cagr)} 回撤{q1(q.mdd)} | {jo.line(jo.met(J, V[k]))}")
     ev = np.array(pn.ep_dates(K["ndt"] >= 50, s0, n, 10))

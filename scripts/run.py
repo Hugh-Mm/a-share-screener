@@ -148,6 +148,11 @@ def main() -> int:
     if q.empty:
         print("行情请求失败")
         return 1
+    # 夜里或休市日强制运行：按最近一个交易日的收盘重新生成（同一天已经结算过的不会重复结算）
+    last_q = q["dt"].dt.normalize().mode().iloc[0]
+    if args.force and last_q < today:
+        today, mode = last_q, "close"
+        print(f"今天没有行情，按 {today:%Y-%m-%d} 收盘重新生成")
     # 收盘模式：等收盘集合竞价结果出来（多数行情时间 ≥ 15:00），最多等 3 分钟
     if mode == "close":
         for _ in range(6):
@@ -469,7 +474,7 @@ def main() -> int:
     except Exception as e:
         print("压舱石计算失败：", e)
 
-    # ---- 净水回踩（因子池前 10% 里的回踩信号）
+    # ---- 静水回踩（因子池前 10% 里的回踩信号）
     js_out, js_buy, js_watch = None, [], []
     try:
         J = cfg["jingshui"]
@@ -483,7 +488,7 @@ def main() -> int:
                            for c, r in inp.iterrows()]}
         js_out = paper.clean(js_out)
     except Exception as e:
-        print("净水回踩计算失败：", e)
+        print("静水回踩计算失败：", e)
 
     # ---- 独立思考（大盘恐慌时买"业绩改善 + 前期跌得多"的股票）
     dl_out, dl_buy = None, []
@@ -594,7 +599,7 @@ def main() -> int:
         jr = [{"代码": c, "名称": names.get(c, ""), "行业": ind_map.get(c, "-"),
                "现价": fmt(qi.at[c, "price"]) if c in qi.index else "-",
                "池内排名": next((x["rank"] for x in js_out["pool"] if x["code"] == c), "-")} for c in js_buy]
-        lines += [f"## 净水回踩：买入信号 {len(jr)} 只，观察 {len(js_watch)} 只", "",
+        lines += [f"## 静水回踩：买入信号 {len(jr)} 只，观察 {len(js_watch)} 只", "",
                   f"因子池（低波动 + 低换手 + 低 PB 前 {js_out['pool_pct']:.0%}）{js_out['pool_size']} 只里的回踩信号。"
                   "第二天开盘买，收盘涨到 +25% 或满 12 周卖出。", "", md_table(jr)]
     if dl_out:

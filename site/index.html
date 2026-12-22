@@ -17,21 +17,40 @@
     <div class="badges" id="badges"></div>
   </header>
 
-  <nav class="tabs" role="tablist">
-    <button role="tab" data-tab="js" class="on">净水回踩</button>
-    <button role="tab" data-tab="duli">独立思考</button>
-    <button role="tab" data-tab="anchor">压舱石</button>
-    <button role="tab" data-tab="paper">纸上交易</button>
-    <button role="tab" data-tab="turn">扭亏股</button>
-    <button role="tab" data-tab="all">全市场</button>
-    <button role="tab" data-tab="hold">持仓</button>
-    <button role="tab" data-tab="market">大盘与行业</button>
-    <button role="tab" data-tab="signals">测试区</button>
-    <button role="tab" data-tab="bt">回测</button>
+  <nav class="tabs" role="tablist" aria-label="板块">
+    <button role="tab" data-group="strat" class="on">选股策略</button>
+    <button role="tab" data-group="paper">纸上交易</button>
+    <button role="tab" data-group="hold">持仓</button>
+    <button role="tab" data-group="market">市场全景</button>
+    <button role="tab" data-group="test">测试</button>
   </nav>
 
   <main>
     <div class="note" id="intraday-note" hidden>盘中数据：今天的K线还没走完，信号到收盘可能变化。</div>
+
+    <!-- 选股策略：三张卡片兼做切换 -->
+    <div class="group on" data-for="strat">
+      <div class="cards" id="st-cards" role="tablist" aria-label="选股策略"></div>
+      <section class="todo" aria-labelledby="todo-title">
+        <h2 id="todo-title">待执行的单子</h2>
+        <p class="hint" id="todo-hint"></p>
+        <div class="tbl-wrap"><table id="todo-table"></table></div>
+      </section>
+    </div>
+    <div class="group" data-for="market">
+      <div class="seg" role="tablist" aria-label="市场全景">
+        <button role="tab" data-tab="market">大盘与行业</button>
+        <button role="tab" data-tab="all">全市场</button>
+        <button role="tab" data-tab="turn">扭亏股</button>
+      </div>
+    </div>
+    <div class="group" data-for="test">
+      <div class="seg" role="tablist" aria-label="测试">
+        <button role="tab" data-tab="signals">测试区</button>
+        <button role="tab" data-tab="bt">回测</button>
+      </div>
+    </div>
+
     <!-- 测试区（原规则、A/B/C：回测都亏钱，只观察） -->
     <section id="tab-signals" class="tab">
       <div class="note"><b>测试区</b>：原规则和标准 A、B、C 在 2017–2026 的回测里扣成本后都亏钱（优化卖法、加排雷后最好也只有年化 +1%~+7%），
@@ -52,28 +71,29 @@
       <div class="notes" id="notes"></div>
     </section>
 
-    <!-- 净水回踩 -->
+    <!-- 静水回踩 -->
     <section id="tab-js" class="tab on">
-      <h2>净水回踩</h2>
-      <p class="hint">先选"静"的股票：在基础过滤后的股票里，按 <b>20 日波动率低、20 日换手率低、PB 低</b> 三项综合排名，取<b>前 10%</b> 作为因子池。
-        再等买点（7 条全部满足）：周线向上；近 5 日最低价碰到 10 日线；近 5 日 RSI 最低值在 35~55；回调缩量（前 5 日均量 &lt; 前 20 日均量 × 0.8）；
-        今天收盘高于昨日最高价；重新站上 5 日线；量比 &gt; 1.2。</p>
-      <p class="hint">买卖：信号日收盘确认，<b>第二天开盘买</b>（开盘涨停放弃）；收盘涨幅达到 <b>+25%</b> 或持有满 <b>12 周（60 个交易日）</b>，第二天开盘卖；不设止损；最多 5 只，每只占总资产 1/5。
-        2026-12-22 起换成回测收益最高的方案（去掉"60 日线上方"、止盈从 +20% 改为 +25%）。回测（2017–2026，5 只，已扣成本）：年化约 +14.5%（训练期 +13.7%，验证期 +15.1%），最大回撤约 −24%。这是约 950 种方案里的第一名，要打折看，详见 <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/best_grid.md">方案比较</a>。</p>
-      <div class="tiles" id="js-tiles"></div>
-      <h3>今天的买入信号</h3>
+      <h2>静水回踩：今天的买入信号</h2>
+      <p class="hint" id="js-count"></p>
       <div class="tbl-wrap"><table id="js-buy"></table></div>
-      <h3>观察：回调形态已满足，等放量站回 5 日线</h3>
+      <h3>观察名单</h3>
+      <p class="hint">回调形态已满足，等放量站回 5 日线。</p>
       <div class="tbl-wrap"><table id="js-watch"></table></div>
       <details class="watch"><summary>因子池全部股票（按综合排名）</summary><div class="tbl-wrap"><table id="js-pool"></table></div></details>
+      <details class="watch"><summary>完整规则和回测</summary>
+        <p class="hint">先选"静"的股票：在基础过滤后的股票里，按 <b>20 日波动率低、20 日换手率低、PB 低</b> 三项综合排名，取<b>前 10%</b> 作为因子池。
+        再等买点（7 条全部满足）：周线向上；近 5 日最低价碰到 10 日线；近 5 日 RSI 最低值在 35~55；回调缩量（前 5 日均量 &lt; 前 20 日均量 × 0.8）；
+        今天收盘高于昨日最高价；重新站上 5 日线；量比 &gt; 1.2。</p>
+        <p class="hint">买卖：信号日收盘确认，<b>第二天开盘买</b>（开盘涨停放弃）；收盘涨幅达到 <b>+25%</b> 或持有满 <b>12 周（60 个交易日）</b>，第二天开盘卖；不设止损；最多 5 只，每只占总资产 1/5。
+        2026-12-22 起换成回测收益最高的方案（去掉"60 日线上方"、止盈从 +20% 改为 +25%）。回测（2017–2026，5 只，已扣成本）：年化约 +14.5%（训练期 +13.7%，验证期 +15.1%），最大回撤约 −24%。这是约 950 种方案里的第一名，要打折看，详见 <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/best_grid.md">方案比较</a>。</p>
+      </details>
     </section>
 
     <!-- 独立思考 -->
     <section id="tab-duli" class="tab">
-      <h2>独立思考</h2>
-      <p class="hint">大盘恐慌、大家不计价格卖出时，买<b>业绩在改善、但前期跌得多</b>的股票；平时空仓。和净水回踩完全分开（直接排除它的因子池）。</p>
+      <h2>独立思考：等大盘恐慌</h2>
+      <p class="hint">大盘恐慌、大家不计价格卖出时，买<b>业绩在改善、但前期跌得多</b>的股票；平时空仓。和静水回踩完全分开（直接排除它的因子池）。</p>
       <div class="note" id="dl-state"></div>
-      <div class="tiles" id="dl-tiles"></div>
       <h3 id="dl-list-title">预备名单</h3>
       <p class="hint" id="dl-list-hint"></p>
       <div class="tbl-wrap"><table id="dl-cand"></table></div>
@@ -84,7 +104,7 @@
       <details class="watch"><summary>最近一年的信号日</summary><div class="tbl-wrap"><table id="dl-rounds"></table></div></details>
       <details class="watch"><summary>完整规则和回测</summary>
         <p class="hint"><b>买卖</b>：收盘确认跌停达到 50 家，<b>或</b>股票池平均 5 日累计跌 5% 以上，第二天开盘买 5 只，每只占总资产 1/5，持有 10 个交易日后卖出；不设止损止盈；一轮卖完才开下一轮。</p>
-        <p class="hint"><b>选股池</b>：非 ST、上市满 120 天、20 日均成交额 ≥ 3000 万、流通市值 20~500 亿；不含创业板、银行、煤炭、公用事业、交通运输、石油石化，不含净水回踩因子池。</p>
+        <p class="hint"><b>选股池</b>：非 ST、上市满 120 天、20 日均成交额 ≥ 3000 万、流通市值 20~500 亿；不含创业板、银行、煤炭、公用事业、交通运输、石油石化，不含静水回踩因子池。</p>
         <p class="hint"><b>排雷</b>：连续 2 季以上扣非亏损、近 4 季合计亏损的剔除。</p>
         <p class="hint"><b>打分</b>：扣非同比增量 ÷ 市值、20 日跌幅、60 日跌幅，三项等权，直接买前 5 名，后面 15 名是替补。</p>
         <p class="hint"><b>回测</b>（2017–2026，5 只，已扣成本）：2026-12-22 起换成收益最高的方案，年化约 +29.7%（训练期 +32.2%，验证期 +25.5%），最大回撤约 −30%；从前 20 名里随机挑 5 只，中位约 +23%。
@@ -96,10 +116,7 @@
     <!-- 纸上交易 -->
     <section id="tab-paper" class="tab">
       <h2>纸上交易</h2>
-      <p class="hint">每个池子一个模拟账户，起始资金各 <span id="pp-cap"></span> 元，每天收盘结算：收盘决定，<b>第二天开盘成交</b>；开盘涨停买不进、一字跌停卖不出；100 股取整；
-        佣金、印花税、滑点都已扣除；收益按复权价计算，分红不会被算成亏损。
-        <b>净水回踩、A、B、C</b> 最多 5 只，满 12 周或涨到目标就卖（净水 +25%，A/B/C +20%），不设止损；<b>压舱石</b>跟随它自己的调仓（每 4 周，3 只）；<b>独立思考</b>只在恐慌日买，持有 10 个交易日，平时空仓。</p>
-      <p class="hint">盈亏原因：把每笔收益拆成"大盘（沪深300）"、"行业相对大盘"、"个股相对行业"三段，写出影响最大的一段；持有期间如有偏负面的业绩预告、单日跌超 5%，也会标出。</p>
+      <p class="hint">每个策略一个模拟账户，每天收盘结算。前三个是主策略，A、B、C 是测试对照。</p>
       <div class="tbl-wrap"><table id="pp-sum"></table></div>
       <div class="legend" id="pp-legend"></div>
       <div class="chart" id="pp-chart"></div>
@@ -113,29 +130,37 @@
         <div><h3>亏损原因统计</h3><div class="tbl-wrap"><table id="pp-causes"></table></div></div>
         <div><h3>明天开盘的单子</h3><div class="tbl-wrap"><table id="pp-orders"></table></div></div>
       </div>
+      <details class="watch"><summary>结算规则和盈亏原因怎么算</summary>
+      <p class="hint">每个池子一个模拟账户，起始资金各 <span id="pp-cap"></span> 元，每天收盘结算：收盘决定，<b>第二天开盘成交</b>；开盘涨停买不进、一字跌停卖不出；100 股取整；
+        佣金、印花税、滑点都已扣除；收益按复权价计算，分红不会被算成亏损。
+        <b>静水回踩、A、B、C</b> 最多 5 只，满 12 周或涨到目标就卖（静水 +25%，A/B/C +20%），不设止损；<b>压舱石</b>跟随它自己的调仓（每 4 周，3 只）；<b>独立思考</b>只在恐慌日买，持有 10 个交易日，平时空仓。</p>
+      <p class="hint">盈亏原因：把每笔收益拆成"大盘（沪深300）"、"行业相对大盘"、"个股相对行业"三段，写出影响最大的一段；持有期间如有偏负面的业绩预告、单日跌超 5%，也会标出。</p>
+      </details>
       <details class="watch"><summary>没成交的单子（涨停、停牌等）</summary><div class="tbl-wrap"><table id="pp-skip"></table></div></details>
     </section>
 
     <!-- 压舱石 -->
     <section id="tab-anchor" class="tab">
-      <h2 id="an-title">压舱石（低换手 3 只）</h2>
-      <p class="hint">按 <b>120 日平均换手率从低到高</b>给全市场排名（已排除 ST、上市不满 60 天、20 日均成交额不足 3000 万、流通市值不足 10 亿、30 天内大额解禁、
-        连亏 2 季以上、近 4 季合计亏损）。等权持有 <b>3 只</b>；已持有的只要还在<b>前 9 名</b>就继续拿，跌出的卖出，由排名最高的补上。
-        <b>每 4 周</b>的周五收盘调一次仓，下一交易日开盘执行；平时只更新价格和排名。</p>
-      <p class="hint">2026-12-22 起换成回测收益最高的方案。回测 2017–2026（含分红、扣成本）：年化约 <b>+17.1%</b>（训练期 +11.3%，验证期 +26.5%），最大回撤约 <b>−22%</b>。
-        <b>要打折看</b>：这是 1872 种方案里的第一名；调仓起始周换一换，年化在 +13.2%~+17.1%、回撤在 −22%~−32% 之间；只拿 3 只，单只股票影响很大。详见 <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/best_grid.md">方案比较</a>。</p>
-      <div class="tiles" id="an-tiles"></div>
+      <h2>压舱石：当前持仓</h2>
+      <p class="hint" id="an-state"></p>
+      <div class="tbl-wrap"><table id="an-hold"></table></div>
       <div class="filters"><label>计划投入金额（元）：<input id="an-cap" type="number" step="10000" min="0" style="width:140px"></label>
         <span class="sub">填了以后按等权算每只的建议股数（100 股取整），只保存在本浏览器。</span></div>
-      <h3>当前持仓</h3>
-      <div class="tbl-wrap"><table id="an-hold"></table></div>
-      <h3 id="an-chg-title">本次调仓</h3>
+      <details class="watch"><summary id="an-chg-title">本次调仓</summary>
       <div class="grid2">
-        <div><h3>买入</h3><div class="tbl-wrap"><table id="an-buy"></table></div></div>
-        <div><h3>卖出</h3><div class="tbl-wrap"><table id="an-sell"></table></div></div>
+        <div><h4>买入</h4><div class="tbl-wrap"><table id="an-buy"></table></div></div>
+        <div><h4>卖出</h4><div class="tbl-wrap"><table id="an-sell"></table></div></div>
       </div>
+      </details>
       <details class="watch"><summary>当前排名前 9（调仓时按这个排名）</summary><div class="tbl-wrap"><table id="an-top"></table></div></details>
       <details class="watch"><summary>历史调仓记录</summary><div class="tbl-wrap"><table id="an-hist"></table></div></details>
+      <details class="watch"><summary>完整规则和回测</summary>
+        <p class="hint">按 <b>120 日平均换手率从低到高</b>给全市场排名（已排除 ST、上市不满 60 天、20 日均成交额不足 3000 万、流通市值不足 10 亿、30 天内大额解禁、
+        连亏 2 季以上、近 4 季合计亏损）。等权持有 <b>3 只</b>；已持有的只要还在<b>前 9 名</b>就继续拿，跌出的卖出，由排名最高的补上。
+        <b>每 4 周</b>的周五收盘调一次仓，下一交易日开盘执行；平时只更新价格和排名。</p>
+        <p class="hint">2026-12-22 起换成回测收益最高的方案。回测 2017–2026（含分红、扣成本）：年化约 <b>+17.1%</b>（训练期 +11.3%，验证期 +26.5%），最大回撤约 <b>−22%</b>。
+        <b>要打折看</b>：这是 1872 种方案里的第一名；调仓起始周换一换，年化在 +13.2%~+17.1%、回撤在 −22%~−32% 之间；只拿 3 只，单只股票影响很大。详见 <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/best_grid.md">方案比较</a>。</p>
+      </details>
     </section>
 
     <!-- 扭亏股 -->
@@ -192,7 +217,7 @@
     <section id="tab-market" class="tab">
       <h2>大盘指数与 20 周均线</h2>
       <p class="hint">上证指数、深证成指、沪深300 三个指数，各自看收盘是否在 20 周均线上方。<b>只做参考，不作为买卖依据</b>：
-        回测（2017–2026）显示，指数在 20 周线下方之后的 20 个交易日，全市场平均反而涨得更多；给净水回踩加"弱势不开仓"会让年化从约 11% 降到 5%~8%。
+        回测（2017–2026）显示，指数在 20 周线下方之后的 20 个交易日，全市场平均反而涨得更多；给静水回踩加"弱势不开仓"也会明显拉低收益（用旧版规则测的）。
         详见 <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/market_filter.md">大盘强弱回测</a>。</p>
       <p class="hint" id="mkt-hint"></p>
       <div id="mkt-charts"></div>

@@ -1,4 +1,4 @@
-"""净水回踩：在"静"的股票（低波动、低换手、低 PB）里，等周线向上时的缩量回调、放量站回 5 日线再买。
+"""静水回踩：在"静"的股票（低波动、低换手、低 PB）里，等周线向上时的缩量回调、放量站回 5 日线再买。
 
 选股池（因子池）：
   基础过滤：非 ST、上市满 60 天、20 日均成交额 ≥ 3000 万、流通市值 ≥ 10 亿、30 天内无大额解禁、非连续 4 季扣非亏损
@@ -70,7 +70,7 @@ def pool(w: dict, qfq: pd.DataFrame, fund: dict, res: dict, names: pd.Series, cf
 
 
 def signals(res: dict, pl: pd.DataFrame, cfg: dict, exclude=(), base: str | None = None) -> tuple[list[str], list[str]]:
-    """今天的净水回踩信号与观察名单（按因子池排名排序）。
+    """今天的静水回踩信号与观察名单（按因子池排名排序）。
     观察 = 回调形态已满足（周线向上、碰 10 日线、RSI、缩量、60 日线），还没出现放量站回 5 日线。"""
     base = base or cfg["jingshui"]["base"]
     if pl.empty or f"buy_{base}" not in res:

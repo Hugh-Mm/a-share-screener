@@ -1,4 +1,4 @@
-"""独立于净水回踩的新选股标准：单指标检验 → 排列组合 → 逐年滚动挑选 → 小账户。
+"""独立于静水回踩的新选股标准：单指标检验 → 排列组合 → 逐年滚动挑选 → 小账户。
 
     python scripts/combo_search.py prep      # 建缓存（约 1.5 分钟）
     python scripts/combo_search.py single    # 单个指标、单个排雷条件
@@ -7,7 +7,7 @@
     python scripts/combo_search.py final     # 稳健组合放进 5 / 10 / 20 只小账户
 缓存放在环境变量 COMBO_CACHE 指定的目录（默认系统临时目录），不进仓库。
 股票池：上市满 120 天、20 日均成交额 ≥ 3000 万、流通市值 ≥ 20 亿、不含创业板 / ST，
-        不含净水回踩的因子池（低波动 + 低换手 + 低 PB 前 10%）。
+        不含静水回踩的因子池（低波动 + 低换手 + 低 PB 前 10%）。
 每 5 个交易日看一次收盘数据，第二天开盘成交。
 """
 from __future__ import annotations

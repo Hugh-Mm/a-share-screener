@@ -17,8 +17,12 @@
   // ---------------------------------------------------------------- 格式化
   const isNum = (x) => typeof x === "number" && isFinite(x);
   const num = (x, nd = 2) => (isNum(x) ? x.toFixed(nd) : "-");
-  const pct = (x, nd = 2, sign = true) => (isNum(x) ? (sign && x > 0 ? "+" : "") + (x * 100).toFixed(nd) + "%" : "-");
-  const updn = (x) => (isNum(x) ? (x > 0 ? "up" : x < 0 ? "down" : "") : "");
+  const pct = (x, nd = 2, sign = true) => {
+    if (!isNum(x)) return "-";
+    const t = (x * 100).toFixed(nd);
+    return +t === 0 ? (0).toFixed(nd) + "%" : (sign && x > 0 ? "+" : "") + t + "%";      // 不显示 -0.0%
+  };
+  const updn = (x) => (isNum(x) && Math.abs(x) >= 5e-6 ? (x > 0 ? "up" : "down") : "");
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const yes = (b) => (b ? "是" : "");
 
@@ -110,19 +114,68 @@
     renderAnchor();
     renderJS();
     renderDuli();
+    renderCards();
   }
 
-  // ---------------------------------------------------------------- 净水回踩
+  // ---------------------------------------------------------------- 选股策略：卡片 + 待执行的单子
+  // 回测数字换方案时一起改（来源 reports/best_grid.md）
+  const STRAT = {
+    js: { book: "JS", name: "静水回踩", idea: "冷清、便宜的股票，缩量回调后放量站稳时买", ret: 0.145, mdd: -0.237 },
+    duli: { book: "DL", name: "独立思考", idea: "平时空仓，大盘恐慌时买业绩改善、跌得多的", ret: 0.297, mdd: -0.300 },
+    anchor: { book: "AN", name: "压舱石", idea: "长期持有换手率最低的 3 只，每 4 周检查一次", ret: 0.171, mdd: -0.218 },
+  };
+  const bookOf = (k) => ((D.paper && D.paper.books) || []).find((b) => b.key === k);
+  function stateOf(k) {            // [大字, 小字, 是否需要操作]
+    if (k === "js") {
+      const J = D.jingshui;
+      return !J ? ["暂无数据", "", false] : J.buy.length ? [`${J.buy.length} 只买入信号`, `另有 ${J.watch.length} 只观察`, true] : ["今天没有信号", `${J.watch.length} 只在观察`, false];
+    }
+    if (k === "duli") {
+      const J = D.duli;
+      if (!J) return ["暂无数据", "", false];
+      const b = bookOf("DL"), n = b ? b.positions.length : 0;
+      const gap = `跌停 ${J.ndt} / ${J.need} 家，5 日 ${pct(J.m5, 1)} / ${pct(J.drop5, 0)}`;
+      return n ? [`持有 ${n} 只`, gap, false] : J.signal ? [`出信号，买 ${J.buy_n} 只`, gap, true] : ["没有信号，空仓", gap, false];
+    }
+    const a = D.anchor;
+    return !a ? ["暂无数据", "", false] : [`持有 ${a.holdings.length} 只`, `下次调仓 ${a.next_rebalance}`, false];
+  }
+  function renderCards() {
+    $("#st-cards").innerHTML = Object.entries(STRAT).map(([k, m]) => {
+      const [big, small, act] = stateOf(k), b = bookOf(m.book);
+      return `<button role="tab" class="card" data-tab="${k}">
+        <span class="card-name">${m.name}</span>
+        <span class="card-idea">${m.idea}</span>
+        <span class="card-state${act ? " act" : ""}">${big}</span>
+        <span class="card-sub">${small}</span>
+        <span class="card-nums"><span>回测年化 <b>${pct(m.ret, 1)}</b></span><span>最大回撤 <b>${pct(m.mdd, 0)}</b></span>` +
+        `<span>纸上收益 <b class="${b ? updn(b.ret) : ""}">${b ? pct(b.ret, 2) : "-"}</b></span></span></button>`;
+    }).join("");
+    $$("#st-cards .card").forEach((c) => { c.onclick = () => switchTab(c.dataset.tab); });
+    const rows = [];
+    Object.values(STRAT).forEach((m) => {
+      const b = bookOf(m.book);
+      if (!b) return;
+      const px = (c) => byCode.get(c) || {};
+      b.pending_sells.forEach((o) => rows.push({ st: m.name, act: "卖出", code: o.code, name: (b.positions.find((p) => p.code === o.code) || {}).name, price: px(o.code).price, why: o.reason }));
+      b.pending_buys.filter((o) => !o.backup).forEach((o) => rows.push({ st: m.name, act: "买入", code: o.code, name: o.name, price: px(o.code).price, why: `约占 1/${b.slots} 仓位` }));
+    });
+    $("#todo-hint").textContent = "按三个策略的纸上账户列出，下一个交易日开盘执行；开盘涨停买不进就放弃。";
+    table($("#todo-table"), [{ k: "st", t: "策略", left: true },
+      { k: "act", t: "操作", left: true, f: (r) => `<span class="tag ${r.act === "买入" ? "up" : "down"}">${r.act}</span>` },
+      C.code, C.name, C.price, { k: "why", t: "说明", left: true, f: (r) => esc(r.why || "") }], rows, { empty: "没有要执行的单子" });
+    markTabs();
+  }
+
+  // ---------------------------------------------------------------- 静水回踩
   function renderJS() {
     const J = D.jingshui;
-    if (!J) { $("#js-tiles").innerHTML = '<p class="hint">暂无数据。</p>'; return; }
+    if (!J) { $("#js-count").textContent = "暂无数据。"; return; }
     const pr = new Map(J.pool.map((x) => [x.code, x]));
     const mk = (c) => ({ ...(byCode.get(c) || { code: c }), ...(pr.get(c) || {}) });
     const buy = J.buy.map(mk), watch = J.watch.map(mk);
     const bset = new Set(J.buy), wset = new Set(J.watch);
-    $("#js-tiles").innerHTML = [["今天买入信号", `${J.buy.length} 只`], ["观察", `${J.watch.length} 只`],
-      ["因子池", `${J.pool_size} 只`], ["基础过滤后", `${J.universe} 只`]]
-      .map(([l, v]) => `<div class="tile"><div class="v" style="font-size:20px">${v}</div><div class="l">${l}</div></div>`).join("");
+    $("#js-count").textContent = `从 ${J.universe} 只股票里选出 ${J.pool_size} 只进因子池，今天 ${J.buy.length} 只出现买点。第二天开盘买，涨 25% 或满 60 个交易日卖。`;
     const cols = [C.code, C.name, C.ind, C.price, C.chg,
       { k: "rank", t: "池内排名", tip: "三因子综合排名，越小越“静”" },
       { k: "vol20", t: "20日波动", tip: "每日涨跌幅的标准差", f: (r) => pct(r.vol20, 2, false) },
@@ -146,9 +199,7 @@
         : `<b>出信号：跌停 ${J.ndt} 家，全市场 5 日累计 ${pct(J.m5, 1)}</b>${live}。规则是下一个交易日开盘买下面标"买入"的 ${J.buy_n} 只，持有 ${J.hold_days} 个交易日。`)
       : `<b>今天没有信号，不买</b>${live}。跌停 ${J.ndt} 家，需要 ${J.need} 家；全市场 5 日累计 ${pct(J.m5, 1)}，需要跌到 ${pct(J.drop5, 0)}。`;
     const lastR = J.rounds.length ? J.rounds[J.rounds.length - 1].date : "-";
-    $("#dl-tiles").innerHTML = [["今天跌停 / 需要", `${J.ndt} / ${J.need} 家`], ["最近一次信号", lastR], ["全市场 5 日累计 / 需要", `${pct(J.m5, 1)} / ${pct(J.drop5, 0)}`],
-      ["纸上账户", bk ? (bk.positions.length ? `持有 ${bk.positions.length} 只` : "空仓等待") : "-"]]
-      .map(([l, v]) => `<div class="tile"><div class="v" style="font-size:20px">${v}</div><div class="l">${l}</div></div>`).join("");
+    $("#dl-state").innerHTML += ` 最近一次信号是 ${lastR}。`;
     const go = J.signal && !active;
     $("#dl-list-title").textContent = go ? "买入名单" : "预备名单（现在不买）";
     $("#dl-list-hint").textContent = go ? `前 ${J.buy_n} 只开盘买不进时，按顺序由后面的替补。`
@@ -190,6 +241,8 @@
     const P = D.paper;
     if (!P || !P.books || !P.books.length) { $("#pp-sum").innerHTML = '<tr><td class="empty">还没有纸上交易数据。</td></tr>'; return; }
     $("#pp-cap").textContent = money(P.capital);
+    const ord = ["JS", "DL", "AN"];                 // 主策略排前面
+    P.books.sort((x, y) => (ord.indexOf(x.key) + 1 || 9) - (ord.indexOf(y.key) + 1 || 9));
     const topCause = (b) => { const e = Object.entries(b.loss_causes || {}).sort((a, c) => c[1] - a[1]); return e.length ? `${e[0][0]}（${e[0][1]} 笔）` : "-"; };
     table($("#pp-sum"), [
       { k: "name", t: "账户", left: true }, { k: "start", t: "开始" },
@@ -263,13 +316,10 @@
   // ---------------------------------------------------------------- 压舱石
   function renderAnchor() {
     const a = D.anchor;
-    if (!a) { $("#an-tiles").innerHTML = '<p class="hint">暂无数据。</p>'; return; }
-    $("#an-title").textContent = a.name;
+    if (!a) { $("#an-state").textContent = "暂无数据。"; return; }
     const warn = a.holdings.filter((h) => h.warn).length;
-    $("#an-tiles").innerHTML = [["持有", `${a.holdings.length} 只`], ["上次调仓", a.last_rebalance || "-"],
-      ["下次调仓", `${a.next_rebalance} 收盘`], ["本次买入 / 卖出", `${a.buys.length} / ${a.sells.length}`],
-      ["排名掉出前 " + a.keep_rank, `${warn} 只`]]
-      .map(([l, v]) => `<div class="tile"><div class="v" style="font-size:20px">${v}</div><div class="l">${l}</div></div>`).join("");
+    $("#an-state").textContent = `上次调仓 ${a.last_rebalance || "-"}，下次 ${a.next_rebalance} 收盘。` +
+      (warn ? `有 ${warn} 只已跌出前 ${a.keep_rank} 名，下次可能卖出。` : `持仓都还在前 ${a.keep_rank} 名以内。`);
     const capEl = $("#an-cap");
     capEl.value = localStorage.getItem("anchor-cap") || "";
     const draw = () => {
@@ -285,32 +335,12 @@
         sv: (r) => (r.price > 0 ? per / r.price : 0) });
       table($("#an-hold"), cols, a.holdings, { sortKey: "rank", asc: true });
     };
-    capEl.oninput = () => { localStorage.setItem("anchor-cap", capEl.value); draw(); if (a.small) drawSmall(); };
+    capEl.oninput = () => { localStorage.setItem("anchor-cap", capEl.value); draw(); };
     draw();
     $("#an-chg-title").textContent = `本次调仓（${a.last_rebalance || "-"} 收盘决定，下一交易日开盘执行）`;
     table($("#an-buy"), [C.code, C.name, C.price], a.buys, { empty: "无" });
     table($("#an-sell"), [C.code, C.name, C.price, { k: "since", t: "买入日" },
       { k: "ret", t: "持有收益", f: (r) => pct(r.ret, 1), cls: (r) => updn(r.ret) }], a.sells, { empty: "无" });
-    const sm = a.small;
-    const drawSmall = () => {
-      $("#as-title").textContent = sm.name;
-      const scap = () => (parseFloat(capEl.value) || 0) / Math.max(1, sm.hold);
-      table($("#as-hold"), [C.code, C.name, C.ind, C.price, C.chg,
-        { k: "since", t: "买入日" }, { k: "entry", t: "买入参考价", f: (r) => num(r.entry) },
-        { k: "ret", t: "持有以来", f: (r) => pct(r.ret, 1), cls: (r) => updn(r.ret) },
-        { k: "rank", t: "当前排名", f: (r) => r.rank ?? "池外" },
-        { k: "turnover", t: "日均换手(120日)", f: (r) => pct(r.turnover, 2, false) },
-        { k: "lot", t: "一手金额", f: (r) => (r.price > 0 ? Math.round(r.price * 100).toLocaleString("zh-CN") : "-"), sv: (r) => r.price },
-        { k: "sh", t: "建议股数", tip: "按上面填的投入金额 ÷ 5 计算", f: (r) => (scap() > 0 && r.price > 0 ? Math.floor(scap() / r.price / 100) * 100 : "-"), sv: (r) => r.price },
-        { k: "warn", t: "提示", left: true, f: (r) => (r.warn ? `<span class="warn">⚠ 已跌出前${sm.keep_rank}，周五可能卖出</span>` : ""), sv: (r) => +r.warn }],
-        sm.holdings, { sortKey: "rank", asc: true, empty: "暂无" });
-      table($("#as-buy"), [C.code, C.name, C.price], sm.buys, { empty: "无" });
-      table($("#as-sell"), [C.code, C.name, C.price, { k: "since", t: "买入日" },
-        { k: "ret", t: "持有收益", f: (r) => pct(r.ret, 1), cls: (r) => updn(r.ret) }], sm.sells, { empty: "无" });
-      table($("#as-hist"), [{ k: "date", t: "日期", left: true }, { k: "action", t: "操作", cls: (r) => (r.action === "买入" ? "up" : "down") },
-        C.code, C.name, { k: "price", t: "价格", f: (r) => num(r.price) }], (sm.history || []).slice().reverse(), { empty: "暂无" });
-    };
-    if (sm) drawSmall();
     const held = new Set(a.holdings.map((h) => h.code));
     table($("#an-top"), [{ k: "rank", t: "排名" }, C.code, C.name,
       { k: "turnover", t: "日均换手(120日)", f: (r) => pct(r.turnover, 2, false) },
@@ -398,7 +428,7 @@
     if (BT && BT.strategies) {
       const bad = ks.filter((k) => { const x = btOf(k); return x && x.summary.B["总收益"] < 0; });
       $("#bt-warn").innerHTML = bad.length
-        ? `回测提示：标准 ${bad.join("、")} 在 ${BT.period[0].slice(0, 4)} 年以来的回测里是亏损的（详见“回测”页）。名单只是规则筛出的候选，不是投资建议。`
+        ? `回测提示：标准 ${bad.join("、")} 在 ${BT.period[0].slice(0, 4)} 年以来的回测里是亏损的（详见“测试”里的“回测”）。名单只是规则筛出的候选，不是投资建议。`
         : "名单只是规则筛出的候选，不是投资建议。";
     }
     $("#strats").innerHTML = ks.map((k) => {
@@ -864,17 +894,40 @@
     $("#exp-final").innerHTML = "最终采用：" + (fin.length ? fin.map(([k, v]) => `<code>${esc(k)}: ${esc(v)}</code>`).join("，") : "无（保持原规则）");
   }
 
-  // ---------------------------------------------------------------- 标签页
+  // ---------------------------------------------------------------- 板块与子页
+  const GROUPS = { strat: ["js", "duli", "anchor"], paper: ["paper"], hold: ["hold"], market: ["market", "all", "turn"], test: ["signals", "bt"] };
+  const groupOf = (t) => Object.keys(GROUPS).find((g) => GROUPS[g].includes(t));
+  const lastOf = {};                // 每个板块上次看的子页
+  let cur = "js";
+  function markTabs() {
+    const g = groupOf(cur);
+    const set = (b, on) => { b.classList.toggle("on", on); b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; };
+    $$(".tabs button").forEach((b) => set(b, b.dataset.group === g));
+    $$(".group").forEach((d) => d.classList.toggle("on", d.dataset.for === g));
+    $$(".group [data-tab]").forEach((b) => set(b, b.dataset.tab === cur));
+    $$(".tab").forEach((t) => t.classList.toggle("on", t.id === "tab-" + cur));
+  }
   function switchTab(name) {
-    $$(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
-    $$(".tab").forEach((t) => t.classList.toggle("on", t.id === "tab-" + name));
-    if (name === "market") renderMarket();
-    if (name === "bt") renderBT();
-    if (name === "paper") renderPaper();
-    if (name === "duli") drawDuli();
+    if (!groupOf(name)) name = "js";
+    cur = name;
+    lastOf[groupOf(name)] = name;
+    markTabs();
+    if (D) ({ market: renderMarket, bt: renderBT, paper: renderPaper, duli: drawDuli }[name] || (() => {}))();
     history.replaceState(null, "", "#" + name);
   }
-  $$(".tabs button").forEach((b) => b.onclick = () => switchTab(b.dataset.tab));
+  $$(".tabs button").forEach((b) => { b.onclick = () => switchTab(lastOf[b.dataset.group] || GROUPS[b.dataset.group][0]); });
+  $$(".seg button").forEach((b) => { b.onclick = () => switchTab(b.dataset.tab); });
+  $$("[role=tablist]").forEach((l) => l.addEventListener("keydown", (e) => {      // 左右方向键切换
+    const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!d) return;
+    const bs = $$("[role=tab]", l), n = bs[(bs.indexOf(document.activeElement) + d + bs.length) % bs.length];
+    n.click();
+    n.focus();
+    e.preventDefault();
+  }));
 
-  load().then(() => { const h = location.hash.slice(1); if (h) switchTab(h); });
+  const first = location.hash.slice(1);
+  if (groupOf(first)) cur = first;
+  markTabs();
+  load().then(() => { if (D) switchTab(cur); });
 })();

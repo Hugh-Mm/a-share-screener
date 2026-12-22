@@ -3,7 +3,7 @@
 压舱石按 20 日换手率排名（越低越前），每周调仓，下一交易日开盘执行，成本已扣。
   固定前 N 名：持有排名前 N，跌出前 2N 才卖（N = 20 就是实盘的压舱石）
   名单里随便挑 N 只：已持有的还在前 3N 名就不卖，空位从前 3N 名里随机补（模拟"只买得起其中几只"），跑 200 次
-另外把"压舱石前 5 名 + 净水回踩"按 50:50 组合，看小账户两个都做的效果。
+另外把"压舱石前 5 名 + 静水回踩"按 50:50 组合，看小账户两个都做的效果。
 
     python scripts/anchor_small.py
 结果：reports/anchor_small.md
@@ -81,10 +81,10 @@ def main():
         L.append(f"| {N} 只 | {P(df.cagr.quantile(.1))} / **{P(df.cagr.median())}** / {P(df.cagr.quantile(.9))} | "
                  f"{P(df.train.median())} | {P(df.valid.median())} | {P(df.mdd.median())} / {P(df.mdd.quantile(.1))} | "
                  f"{P(df.worst.median())} |")
-    L += ["", "## 三、小账户两个都做：压舱石前 5 名 + 净水回踩 5 只，各一半资金（每月初再平衡）", "",
+    L += ["", "## 三、小账户两个都做：压舱石前 5 名 + 静水回踩 5 只，各一半资金（每月初再平衡）", "",
           "| 方案 | 年化：差运气 / 中位 / 好运气 | 训练期 | 验证期 | 最大回撤 | 夏普 | 最差自然年 |",
           "| --- | --- | --- | --- | --- | --- | --- |"]
-    for name, curves in (("只做净水回踩（5 只）", jsc), ("压舱石前 5 + 净水回踩 5，各 50%", [mix(det[5], e, 0.5) for e in jsc])):
+    for name, curves in (("只做静水回踩（5 只）", jsc), ("压舱石前 5 + 静水回踩 5，各 50%", [mix(det[5], e, 0.5) for e in jsc])):
         df = pd.DataFrame([stats(e) for e in curves])
         L.append(f"| {name} | {P(df.cagr.quantile(.1))} / **{P(df.cagr.median())}** / {P(df.cagr.quantile(.9))} | "
                  f"{P(df.train.median())} | {P(df.valid.median())} | {P(df.mdd.median())} | {df.sharpe.median():.2f} | "

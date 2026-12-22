@@ -4,7 +4,7 @@
 一、各规则强势天数占比、一年切换几次、彼此一致的比例
 二、强势 / 弱势时，之后 20 个交易日沪深300 和全市场等权的平均涨幅（判断"弱势少做"有没有道理）
 三、加到策略上：
-  净水回踩（5 只，随机挑股 200 次）：弱势时不开新仓（已持有的照常按 +20% / 12 周卖）
+  静水回踩（5 只，随机挑股 200 次）：弱势时不开新仓（已持有的照常按 +20% / 12 周卖）
   压舱石（20 只）：弱势时只保留一半仓位
   对比不加大盘过滤
 
@@ -106,7 +106,7 @@ def main():
             rs = pool.map(sa.run_one, [(mode, 5, s) for s in range(RUNS)])
             df = pd.DataFrame([stats(pd.Series(r[0], index=sd)) for r in rs])
             js[k] = (df, np.mean([r[2] for r in rs]))
-            print(f"净水回踩 {k} {df.cagr.median():+.1%} {time.time() - t0:.0f}s", flush=True)
+            print(f"静水回踩 {k} {df.cagr.median():+.1%} {time.time() - t0:.0f}s", flush=True)
     rebal_i = [i for i in range(s0 - 1, n - 1) if D["is_last"][i]]
     rows = dates[rebal_i]
     sc = composite({"turn": D["turn20_df"]}, D["univ_df"], rows, {"turn": -1})
@@ -119,7 +119,7 @@ def main():
         an[k] = stats(pd.Series(cv, index=sd))
 
     L += ["", "## 三、加到策略上（已扣成本、含分红）", "",
-          f"### 净水回踩（5 只，随机挑股 {RUNS} 次取中位）：弱势时不开新仓", "",
+          f"### 静水回踩（5 只，随机挑股 {RUNS} 次取中位）：弱势时不开新仓", "",
           "| 大盘规则 | 年化（差运气 / 中位） | 训练期 | 验证期 | 最大回撤 | 夏普 | 最差自然年 | 平均仓位 |",
           "| --- | --- | --- | --- | --- | --- | --- | --- |"]
     for k, (df, expo) in js.items():
@@ -129,7 +129,7 @@ def main():
           "| 大盘规则 | 年化 | 训练期 | 验证期 | 最大回撤 | 夏普 | 最差自然年 |", "| --- | --- | --- | --- | --- | --- | --- |"]
     for k, z in an.items():
         L.append(f"| {k} | **{P(z['cagr'])}** | {P(z['train'])} | {P(z['valid'])} | {P(z['mdd'])} | {z['sharpe']:.2f} | {P(z['worst'])} |")
-    L += ["", "## 局限", "", "- 股票池不含已退市股；净水回踩不按 100 股取整；空仓现金不计利息。",
+    L += ["", "## 局限", "", "- 股票池不含已退市股；静水回踩不按 100 股取整；空仓现金不计利息。",
           "- 指数数据来自同花顺（不复权的价格指数，不含分红）。", f"- 用时 {time.time() - t0:.0f} 秒。"]
     out = ROOT / "reports" / "market_filter.md"
     out.write_text("\n".join(L) + "\n", encoding="utf-8")

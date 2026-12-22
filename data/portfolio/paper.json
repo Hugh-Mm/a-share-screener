@@ -1,7 +1,7 @@
 {
  "books": {
   "JS": {
-   "name": "净水回踩",
+   "name": "静水回踩",
    "start": "2026-12-21",
    "idx_start": 3987.46,
    "cash": 1000000.0,
@@ -14,7 +14,7 @@
      "industry": "银行",
      "signal_date": "2026-12-22",
      "signal_px": 3.48,
-     "note": "净水回踩信号"
+     "note": "静水回踩信号"
     },
     {
      "code": "sh601288",
@@ -22,7 +22,7 @@
      "industry": "银行",
      "signal_date": "2026-12-22",
      "signal_px": 7.42,
-     "note": "净水回踩信号"
+     "note": "静水回踩信号"
     },
     {
      "code": "sz001979",
@@ -30,7 +30,7 @@
      "industry": "房地产",
      "signal_date": "2026-12-22",
      "signal_px": 7.95,
-     "note": "净水回踩信号"
+     "note": "静水回踩信号"
     }
    ],
    "pending_sells": [],

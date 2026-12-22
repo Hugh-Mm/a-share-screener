@@ -97,7 +97,7 @@ def main() -> int:
         if not first and k not in missing:
             continue
         print(b["name"], "明天开盘买入：", [f"{o['code']} {o['name']}" for o in b["pending_buys"]])
-    print("净水回踩因子池", int(pl["in_pool"].sum()), "只；信号", js_buy)
+    print("静水回踩因子池", int(pl["in_pool"].sum()), "只；信号", js_buy)
     return 0
 
 

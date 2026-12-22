@@ -8,11 +8,11 @@
 第一部分：被排除的股票，之后 20 个交易日比同一天股票池平均少赚多少（按天平均，季度整块自助法 95% 区间）
 第二部分：加到策略上（每条单独加，再把两段都有帮助的合起来）
   A / B / C：用 reports/optimize_*.md 里选出的卖法（不加因子池），5 只账户随机挑 20 次
-  净水回踩：5 只账户，随机挑股 100 次（规则同 scripts/small_account.py）
+  静水回踩：5 只账户，随机挑股 100 次（规则同 scripts/small_account.py）
 只用训练期决定"有没有帮助"，验证期用来确认。
 
     python scripts/landmine.py --part abc      # 第一部分 + A/B/C
-    python scripts/landmine.py --part js       # 净水回踩
+    python scripts/landmine.py --part js       # 静水回踩
 结果：reports/landmine.md（abc 部分），reports/landmine_js.md
 """
 from __future__ import annotations
@@ -226,8 +226,8 @@ def part_js():
         with mp.get_context("fork").Pool(4) as pool:
             rs = pool.map(sa.run_one, [("a2|combo", 5, s) for s in range(100)])
         out[f"合并：排除 {len(helped)} 条 ✓ 规则"] = pd.DataFrame([stats(pd.Series(r[0], index=sd)) for r in rs])
-    L = ["# 排雷测试：净水回踩", "",
-         f"净水回踩（因子池前 10% + 完整版新版 A，+20% 或满 12 周卖），5 只账户随机挑股 100 次取中位，已扣成本、含分红。"
+    L = ["# 排雷测试：静水回踩", "",
+         f"静水回踩（因子池前 10% + 完整版新版 A，+20% 或满 12 周卖），5 只账户随机挑股 100 次取中位，已扣成本、含分红。"
          "每条规则单独加：信号股当天命中就不买。\"✓\" = 训练期年化和全程年化都变好。", "",
          "| 方案 | 年化（差运气 / 中位） | 训练期 | 验证期 | 最大回撤 | 夏普 | 最差自然年 |", "| --- | --- | --- | --- | --- | --- | --- |"]
     for k, df in out.items():

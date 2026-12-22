@@ -48,18 +48,46 @@ body { margin: 0; }
 .top { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center;
   padding: 16px 20px 8px; }
 h1 { font-size: 20px; margin: 0; }
-h2 { font-size: 16px; margin: 20px 0 4px; }
+h2 { font-size: 17px; margin: 22px 0 4px; }
 h3 { font-size: 14px; margin: 16px 0 6px; }
+h4 { font-size: 13px; font-weight: 500; color: var(--text-secondary); margin: 4px 0; }
+main a { color: var(--series-1); }
 .sub, .hint, .count { color: var(--text-secondary); font-size: 13px; }
-.hint { margin: 0 0 8px; }
+.hint { margin: 0 0 8px; max-width: 100ch; }
 .badges { display: flex; gap: 8px; flex-wrap: wrap; }
 .badge { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-1);
   font-size: 13px; }
 .badge .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
 .tabs { display: flex; gap: 4px; padding: 0 20px; border-bottom: 1px solid var(--border); overflow-x: auto; }
-.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 12px;
-  color: var(--text-secondary); font: inherit; cursor: pointer; white-space: nowrap; }
+.tabs button { background: none; border: 0; border-radius: 0; border-bottom: 2px solid transparent; padding: 10px 14px;
+  color: var(--text-secondary); font: inherit; font-size: 15px; cursor: pointer; white-space: nowrap; }
+.tabs button:hover { color: var(--text-primary); }
 .tabs button.on { color: var(--text-primary); border-bottom-color: var(--series-1); font-weight: 600; }
+:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+
+/* 板块内的二级切换 */
+.group { display: none; }
+.group.on { display: block; }
+.seg { display: inline-flex; margin: 8px 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); padding: 3px; gap: 2px; }
+.seg button { background: none; border: 0; border-radius: 6px; padding: 6px 14px; color: var(--text-secondary); }
+.seg button:hover { color: var(--text-primary); }
+.seg button.on { background: var(--accent-bg); color: var(--text-primary); font-weight: 600; }
+
+/* 策略卡片（兼做切换） */
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 8px 0 4px; }
+.card { display: flex; flex-direction: column; text-align: left; background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.card:hover { border-color: var(--series-1); }
+.card.on { border-color: var(--series-1); box-shadow: 0 0 0 1px var(--series-1); }
+.card-name { font-size: 15px; font-weight: 600; }
+.card-idea, .card-sub { color: var(--text-secondary); font-size: 13px; }
+.card-state { font-size: 22px; font-weight: 600; line-height: 1.3; margin-top: 12px; }
+.card-state.act { color: var(--up); }
+.card-nums { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: auto; padding-top: 12px; font-size: 13px; color: var(--text-secondary); }
+.card-nums b { font-weight: 600; color: var(--text-primary); }
+.card-nums b.up { color: var(--up); }
+.card-nums b.down { color: var(--down); }
+.todo { margin-bottom: 28px; }
 main { padding: 12px 20px 40px; max-width: 1400px; }
 .tab { display: none; }
 .tab.on { display: block; }
@@ -110,7 +138,21 @@ button.ghost { background: var(--surface-1); color: var(--text-primary); border-
 .bar.neg { border-radius: 4px 0 0 4px; }
 .bar-row .val { text-align: right; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-@media (max-width: 800px) { .grid2 { grid-template-columns: 1fr; } main { padding: 8px 10px 40px; } }
+@media (max-width: 800px) {
+  .grid2 { grid-template-columns: 1fr; }
+  main { padding: 8px 12px 40px; }
+  .top { padding: 12px 12px 6px; }
+  .badges { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+  .badge { white-space: nowrap; }
+  .tabs { padding: 0 4px; }
+  .tabs button { padding: 10px 9px; font-size: 14px; }
+  .cards { grid-template-columns: 1fr; gap: 8px; }
+  .card { display: grid; grid-template-columns: 1fr auto; padding: 10px 12px; column-gap: 12px; align-items: baseline; }
+  .card-idea { display: none; }
+  .card-state { font-size: 16px; margin: 0; text-align: right; }
+  .card-sub { grid-column: 1 / -1; }
+  .card-nums { grid-column: 1 / -1; padding-top: 4px; }
+}
 .drawer { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; justify-content: flex-end; z-index: 10; }
 .drawer[hidden] { display: none; }
 .drawer-box { width: min(900px, 100%); height: 100%; overflow-y: auto; background: var(--bg); padding: 16px 18px; }
