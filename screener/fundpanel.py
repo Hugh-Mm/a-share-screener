@@ -63,6 +63,16 @@ def _asof_wide(df: pd.DataFrame, col: str, dates: pd.DatetimeIndex, codes, when:
     return wide.reindex(columns=codes)
 
 
+def lossy_now(codes, fund: dict, quarters: int, last=None) -> pd.Series:
+    """最后一天：连续 ≥ quarters 季扣非亏损，或近 4 季净利润合计 ≤ 0。last 给定时只用该日之前按法定截止日能看到的财报（回测口径）。"""
+    fin = _read("fin_q").sort_values(["code", "period"]).copy()
+    fin["ttm"] = fin.groupby("code")["np_q"].rolling(4).sum().values
+    if last is not None:
+        fin = fin[fin["period"].map(avail_date) <= last]
+    ttm = fin.dropna(subset=["ttm"]).drop_duplicates("code", keep="last").set_index("code")["ttm"].reindex(codes)
+    return (fund["loss_streak"].iloc[-1].reindex(codes) >= quarters) | ~(ttm > 0)
+
+
 def float_mv(qfq: pd.DataFrame, fs_now: pd.Series | None = None) -> pd.DataFrame:
     """当时的流通市值 = 真实股价 × 当时的流通股本（data/meta/shares_hist）。没有历史的股票用现在的股本 × 前复权价近似。"""
     codes = qfq.columns

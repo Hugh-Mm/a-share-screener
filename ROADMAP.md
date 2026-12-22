@@ -173,6 +173,12 @@ ETF 申购赎回、融资余额、主力资金流，加到净水回踩（27 种�
 已重跑：factor_portfolio、factor_test、small_account、a2_ablation、anchor_small、anchor_vs_js、panic_value、vote_score、leader_model。
 **没有重跑、数字偏旧的**：a2_increment、robustness、market_filter、landmine、landmine_js、optimize_A/B/C、panic、combo_search、short_factors、js_opt、flow_test、flow_pick、leader_origin、leader_ma、backtest。
 
+## 三个策略换成回测收益最高的方案（2026-12-22 上线）
+
+用户要求：净水回踩、独立思考、压舱石只用回测收益最高的方式，不用逐项询问。结果和局限见 `reports/best_grid.md`。
+对照账户 JN、压舱石小资金版 AS 停用；旧账户存档在 `data/portfolio/archive_20261222/`，压舱石纸上账户从 12-22 重新开始。
+下面各节里"未启用 / 对照"的说法以这一节为准。
+
 ## 多空投票评分（2026-12-22 测完，不启用）
 
 `reports/vote_score.md`：照加密货币看板的原意用，在 A 股多数是反的；搭新组合不如原有因子。观察项：净水回踩排除"资金动能为空"（RSI、CVD、OI 合计为负）。

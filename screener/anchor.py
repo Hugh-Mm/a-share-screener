@@ -1,15 +1,8 @@
-"""压舱石（低换手蓝筹组合）：每周五收盘按 20 日换手率打分调仓，等权持有 20 只。
+"""压舱石：低换手组合。
 
-股票池：非 ST、上市满 60 天、20 日均成交额 ≥ 3000 万、流通市值 ≥ 10 亿、30 天内无大额解禁、非连续 4 季扣非亏损。
-调仓：已持有且仍在前 40 名的继续拿；跌出前 40 的卖出；空位由排名最高、未持有的补足 20 只。下一交易日开盘执行。
-回测（2017–2026，含分红、扣成本）：年化约 9.3%，最大回撤约 -23%，见 reports/factor_portfolio.md、reports/robustness.md。
-
-小资金版（anchor.small）：同一个排名，只持有 5 只，跌出前 15 名才换，和大版同一天调仓。
-回测（2017–2026，含分红、扣成本）：年化约 11.9%，最大回撤约 -25%，见 reports/anchor_small.md。
-
-状态保存在 data/portfolio/：
-  anchor.json / anchor_small.json                  当前持仓、上次调仓日期、本次变动
-  anchor_history.csv / anchor_small_history.csv    每次调仓的买入 / 卖出记录
+120 日平均换手率从低到高给全市场排名，等权持有 3 只，跌出前 9 名才换，每 4 周的周五收盘调仓，下一交易日开盘执行。
+股票池：非 ST、上市满 60 天、20 日均成交额 ≥ 3000 万、流通市值 ≥ 10 亿、30 天内无大额解禁、不连亏 2 季、近 4 季盈利。
+2026-12-22 换成回测收益最高的方案（scripts/best_grid.py anchor）：年化约 17.1%（换起始周为 13.2% ~ 17.1%），最大回撤约 -22%，见 reports/best_grid.md。
 """
 from __future__ import annotations
 
@@ -19,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import store
+from . import fundpanel, store
 
 DIR = store.DATA / "portfolio"
 STATE = DIR / "anchor.json"
@@ -45,6 +38,8 @@ def scores(w: dict, qfq_close: pd.DataFrame, fund: dict, amt20: pd.DataFrame, na
         ok &= ~fund["unlock_bad"].loc[last].fillna(False).astype(bool)
     if "loss_streak" in fund:
         ok &= ~(fund["loss_streak"].loc[last] >= A["loss_quarters"]).fillna(False)
+        if A.get("need_profit"):
+            ok &= ~fundpanel.lossy_now(codes, fund, A["loss_quarters"])
     t = turn.loc[last].where(ok).dropna()
     rank = t.rank(method="first").sort_values()
     return pd.DataFrame({"rank": rank.astype(int), "turnover": t.reindex(rank.index)})
@@ -63,7 +58,9 @@ def should_rebalance(state: dict, today: pd.Timestamp, cfg: dict) -> bool:
     last = pd.Timestamp(state["last_rebalance"])
     if last >= today:
         return False
-    return today.weekday() == A["rebalance_weekday"] or (today - last).days >= A["max_gap_days"]
+    gap = (today - last).days
+    near = 7 * A.get("every_weeks", 1) - 4              # 每 N 周：离上次满 N 周的那个周五（上次可能在周中，放宽 4 天）
+    return (today.weekday() == A["rebalance_weekday"] and gap >= near) or gap >= A["max_gap_days"]
 
 
 def rebalance(state: dict, ranks: pd.DataFrame, today: pd.Timestamp, prices: pd.Series, names: pd.Series,

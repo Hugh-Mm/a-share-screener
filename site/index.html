@@ -56,18 +56,15 @@
     <section id="tab-js" class="tab on">
       <h2>净水回踩</h2>
       <p class="hint">先选"静"的股票：在基础过滤后的股票里，按 <b>20 日波动率低、20 日换手率低、PB 低</b> 三项综合排名，取<b>前 10%</b> 作为因子池。
-        再等买点（完整版新版 A，8 条全部满足）：周线向上；近 5 日最低价碰到 10 日线；近 5 日 RSI 最低值在 35~55；回调缩量（前 5 日均量 &lt; 前 20 日均量 × 0.8）；
-        昨收在 60 日线 × 0.98 上方；今天收盘高于昨日最高价；重新站上 5 日线；量比 &gt; 1.2。</p>
-      <p class="hint">买卖：信号日收盘确认，<b>第二天开盘买</b>（开盘涨停放弃）；收盘涨幅达到 <b>+20%</b> 或持有满 <b>12 周（60 个交易日）</b>，第二天开盘卖；不设止损；最多 5 只，每只占总资产 1/5。
-        回测（2017–2026，5 只持仓，含分红、已扣成本）：年化约 +7.7%（训练期 +3.6%，验证期 +13.5%），最大回撤约 −24%（2026-12-22 修正换手率数据后的结果，之前写的 +11% 偏高）；增量检验两段为正但不显著，所以先做纸上交易。</p>
+        再等买点（7 条全部满足）：周线向上；近 5 日最低价碰到 10 日线；近 5 日 RSI 最低值在 35~55；回调缩量（前 5 日均量 &lt; 前 20 日均量 × 0.8）；
+        今天收盘高于昨日最高价；重新站上 5 日线；量比 &gt; 1.2。</p>
+      <p class="hint">买卖：信号日收盘确认，<b>第二天开盘买</b>（开盘涨停放弃）；收盘涨幅达到 <b>+25%</b> 或持有满 <b>12 周（60 个交易日）</b>，第二天开盘卖；不设止损；最多 5 只，每只占总资产 1/5。
+        2026-12-22 起换成回测收益最高的方案（去掉"60 日线上方"、止盈从 +20% 改为 +25%）。回测（2017–2026，5 只，已扣成本）：年化约 +14.5%（训练期 +13.7%，验证期 +15.1%），最大回撤约 −24%。这是约 950 种方案里的第一名，要打折看，详见 <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/best_grid.md">方案比较</a>。</p>
       <div class="tiles" id="js-tiles"></div>
       <h3>今天的买入信号</h3>
       <div class="tbl-wrap"><table id="js-buy"></table></div>
       <h3>观察：回调形态已满足，等放量站回 5 日线</h3>
       <div class="tbl-wrap"><table id="js-watch"></table></div>
-      <details class="watch"><summary>对照版（去掉 60 日线）比上面多出的信号</summary>
-        <p class="hint">只在纸上交易里和正式规则对比，不是买入提示。回测账户年化更高（+12.9%，正式规则 +7.8%），回撤也略小，但 2023 年以后每笔平均收益更低，见 <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/js_opt.md">测试报告</a>。</p>
-        <div class="tbl-wrap"><table id="js-no60"></table></div></details>
       <details class="watch"><summary>因子池全部股票（按综合排名）</summary><div class="tbl-wrap"><table id="js-pool"></table></div></details>
     </section>
 
@@ -81,18 +78,18 @@
       <p class="hint" id="dl-list-hint"></p>
       <div class="tbl-wrap"><table id="dl-cand"></table></div>
       <h3>每天的跌停家数</h3>
-      <p class="hint">只数流动性够的非 ST 股票。达到虚线（<span id="dl-need"></span> 家）才出信号。</p>
+      <p class="hint">只数流动性够的非 ST 股票。达到虚线（<span id="dl-need"></span> 家）就出信号；另一个信号是全市场 5 日累计跌 5% 以上，不画在图上。</p>
       <div class="legend" id="dl-legend"></div>
       <div class="chart" id="dl-chart"></div>
       <details class="watch"><summary>最近一年的信号日</summary><div class="tbl-wrap"><table id="dl-rounds"></table></div></details>
       <details class="watch"><summary>完整规则和回测</summary>
-        <p class="hint"><b>买卖</b>：收盘确认跌停达到 50 家，第二天开盘买 5 只，每只占总资产 1/5，持有 10 个交易日后卖出；不设止损止盈；一轮卖完才开下一轮。</p>
+        <p class="hint"><b>买卖</b>：收盘确认跌停达到 50 家，<b>或</b>股票池平均 5 日累计跌 5% 以上，第二天开盘买 5 只，每只占总资产 1/5，持有 10 个交易日后卖出；不设止损止盈；一轮卖完才开下一轮。</p>
         <p class="hint"><b>选股池</b>：非 ST、上市满 120 天、20 日均成交额 ≥ 3000 万、流通市值 20~500 亿；不含创业板、银行、煤炭、公用事业、交通运输、石油石化，不含净水回踩因子池。</p>
-        <p class="hint"><b>排雷</b>：近 5 天有涨停、近 20 天有跌停，以及 20 日波动、单日最大涨幅、换手率各最高 20% 的剔除；连续 2 季以上扣非亏损、近 4 季合计亏损的也剔除。</p>
-        <p class="hint"><b>打分</b>：扣非同比增量 ÷ 市值、20 日跌幅、60 日跌幅，三项等权，取前 20 名；再按名次每个行业取一只，买前 5 只。</p>
-        <p class="hint"><b>回测</b>（2017–2026，5 只，已扣成本）：按这里的挑法年化约 +12.0%（训练期 +10.0%，验证期 +15.1%），最大回撤约 −27%；如果从前 20 名里随机挑 5 只，中位约 +15.6%。约三分之二的次数赚钱。
-          <b>要打折看</b>：十年只有 53 次信号，规则又是从约 3760 种组合里挑出来的，所以先做纸上交易。详见
-          <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/panic_value.md">核对报告</a>、<a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/combo_search.md">排列组合测试</a>。</p>
+        <p class="hint"><b>排雷</b>：连续 2 季以上扣非亏损、近 4 季合计亏损的剔除。</p>
+        <p class="hint"><b>打分</b>：扣非同比增量 ÷ 市值、20 日跌幅、60 日跌幅，三项等权，直接买前 5 名，后面 15 名是替补。</p>
+        <p class="hint"><b>回测</b>（2017–2026，5 只，已扣成本）：2026-12-22 起换成收益最高的方案，年化约 +29.7%（训练期 +32.2%，验证期 +25.5%），最大回撤约 −30%；从前 20 名里随机挑 5 只，中位约 +23%。
+          <b>要打折看</b>：这是 1000 多种方案里的第一名，十年只有约 71 次信号；"5 日跌 5%"换成 4%、6%、7% 时收益会低很多，实际很难做到这个数。详见
+          <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/best_grid.md">方案比较</a>。</p>
       </details>
     </section>
 
@@ -101,7 +98,7 @@
       <h2>纸上交易</h2>
       <p class="hint">每个池子一个模拟账户，起始资金各 <span id="pp-cap"></span> 元，每天收盘结算：收盘决定，<b>第二天开盘成交</b>；开盘涨停买不进、一字跌停卖不出；100 股取整；
         佣金、印花税、滑点都已扣除；收益按复权价计算，分红不会被算成亏损。
-        <b>净水回踩（含去掉 60 日线的对照版）、A、B、C</b> 用同一套规则（最多 5 只，涨到 +20% 或满 12 周卖，不设止损），方便直接比较；<b>压舱石</b>跟随它自己的每周调仓；<b>独立思考</b>只在恐慌日买，持有 10 个交易日，平时空仓。</p>
+        <b>净水回踩、A、B、C</b> 最多 5 只，满 12 周或涨到目标就卖（净水 +25%，A/B/C +20%），不设止损；<b>压舱石</b>跟随它自己的调仓（每 4 周，3 只）；<b>独立思考</b>只在恐慌日买，持有 10 个交易日，平时空仓。</p>
       <p class="hint">盈亏原因：把每笔收益拆成"大盘（沪深300）"、"行业相对大盘"、"个股相对行业"三段，写出影响最大的一段；持有期间如有偏负面的业绩预告、单日跌超 5%，也会标出。</p>
       <div class="tbl-wrap"><table id="pp-sum"></table></div>
       <div class="legend" id="pp-legend"></div>
@@ -121,12 +118,12 @@
 
     <!-- 压舱石 -->
     <section id="tab-anchor" class="tab">
-      <h2 id="an-title">压舱石（低换手蓝筹组合）</h2>
-      <p class="hint">每周五收盘，按 <b>20 日换手率从低到高</b>给全市场排名（已排除 ST、上市不满 60 天、20 日均成交额不足 3000 万、流通市值不足 10 亿、
-        30 天内大额解禁、连续 4 季扣非亏损）。已持有的只要还在<b>前 40 名</b>就继续拿，跌出的卖出，空位由排名最高的补足 <b>20 只</b>，下周一开盘执行，等权持有。
-        平时只更新价格和排名，不改名单。</p>
-      <p class="hint">回测 2017–2026（含分红、扣成本）：年化约 <b>+9.3%</b>（训练期 +4.9%，验证期 +16.2%），最大回撤约 <b>-23%</b>；同期大盘（市值前 300 等权，含分红）年化 +2.0%、最大回撤 -37%。
-        持仓以银行、公用事业、交通运输等大盘股为主，属于防守型：熊市少跌、牛市少涨。详见 <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/robustness.md">稳健性检验</a>。</p>
+      <h2 id="an-title">压舱石（低换手 3 只）</h2>
+      <p class="hint">按 <b>120 日平均换手率从低到高</b>给全市场排名（已排除 ST、上市不满 60 天、20 日均成交额不足 3000 万、流通市值不足 10 亿、30 天内大额解禁、
+        连亏 2 季以上、近 4 季合计亏损）。等权持有 <b>3 只</b>；已持有的只要还在<b>前 9 名</b>就继续拿，跌出的卖出，由排名最高的补上。
+        <b>每 4 周</b>的周五收盘调一次仓，下一交易日开盘执行；平时只更新价格和排名。</p>
+      <p class="hint">2026-12-22 起换成回测收益最高的方案。回测 2017–2026（含分红、扣成本）：年化约 <b>+17.1%</b>（训练期 +11.3%，验证期 +26.5%），最大回撤约 <b>−22%</b>。
+        <b>要打折看</b>：这是 1872 种方案里的第一名；调仓起始周换一换，年化在 +13.2%~+17.1%、回撤在 −22%~−32% 之间；只拿 3 只，单只股票影响很大。详见 <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/best_grid.md">方案比较</a>。</p>
       <div class="tiles" id="an-tiles"></div>
       <div class="filters"><label>计划投入金额（元）：<input id="an-cap" type="number" step="10000" min="0" style="width:140px"></label>
         <span class="sub">填了以后按等权算每只的建议股数（100 股取整），只保存在本浏览器。</span></div>
@@ -137,20 +134,8 @@
         <div><h3>买入</h3><div class="tbl-wrap"><table id="an-buy"></table></div></div>
         <div><h3>卖出</h3><div class="tbl-wrap"><table id="an-sell"></table></div></div>
       </div>
-      <details class="watch"><summary>当前排名前 40（周五会按这个排名调仓）</summary><div class="tbl-wrap"><table id="an-top"></table></div></details>
+      <details class="watch"><summary>当前排名前 9（调仓时按这个排名）</summary><div class="tbl-wrap"><table id="an-top"></table></div></details>
       <details class="watch"><summary>历史调仓记录</summary><div class="tbl-wrap"><table id="an-hist"></table></div></details>
-      <h2 id="as-title">小资金版（5 只）</h2>
-      <p class="hint">资金不够买齐 20 只时用（大约 10 万以下）：用同一个换手率排名，只持有 <b>5 只</b>，已持有的跌出<b>前 15 名</b>才换，空位由排名最高的补上；和大版同一天调仓，等权。
-        回测 2017–2026（含分红、扣成本）：年化约 <b>+11.9%</b>（训练期 +6.9%，验证期 +20.1%），最大回撤约 <b>-25%</b>。
-        只拿 5 只更集中（常有几只同是银行），单年波动比 20 只版大，多出来的收益主要来自 2023 年以后。详见 <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/anchor_small.md">小资金测试</a>。</p>
-      <div class="tbl-wrap"><table id="as-hold"></table></div>
-      <details class="watch"><summary>小资金版：本次调仓与历史记录</summary>
-        <div class="grid2">
-          <div><h3>买入</h3><div class="tbl-wrap"><table id="as-buy"></table></div></div>
-          <div><h3>卖出</h3><div class="tbl-wrap"><table id="as-sell"></table></div></div>
-        </div>
-        <div class="tbl-wrap"><table id="as-hist"></table></div>
-      </details>
     </section>
 
     <!-- 扭亏股 -->

@@ -66,8 +66,7 @@ def main() -> int:
     js_buy, _ = jingshui.signals(res, pl, cfg, exclude=bad)
     dl = duli.scan(w, qfq, fund, names, pl.index[pl["in_pool"]], ind_map, cfg)
     print(f"独立思考：跌停 {dl['ndt']} 家 / 需要 {dl['need']} 家，候选 {len(dl['cand'])} 只")
-    js_no60, _ = jingshui.signals(res, pl, cfg, exclude=bad, base=cfg["jingshui"]["no60_base"])
-    lists = {"jingshui": js_buy, "jingshui_no60": js_no60, "duli": dl["order"] if dl["signal"] else []}
+    lists = {"jingshui": js_buy, "duli": dl["order"] if dl["signal"] else []}
     for k in ("A", "B", "C"):
         bk = f"buy_{k}"
         if bk not in res:
@@ -82,6 +81,9 @@ def main() -> int:
         ranks = anchor.scores(w, qfq, fund, res["amt20"], names, cfg)
         anchor.rebalance(anchor.load_state(anchor.STATE_SMALL), ranks, last, qi["price"], names, cfg, small=True)
         print("压舱石小资金版已按", day, "排名建好")
+    if not anchor.load_state().get("last_rebalance"):
+        anchor.rebalance(anchor.load_state(), anchor.scores(w, qfq, fund, res["amt20"], names, cfg), last, qi["price"], names, cfg)
+        print("压舱石已按", day, "排名建好：", [names.get(h["code"], "") for h in anchor.load_state()["holdings"]])
     anchor_lists = {"anchor": [h["code"] for h in anchor.load_state().get("holdings", [])],
                     "anchor_small": [h["code"] for h in anchor.load_state(anchor.STATE_SMALL).get("holdings", [])]}
     paper.ensure_books(st, cfg, day, float(idx.iloc[-1]))

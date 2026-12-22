@@ -1,129 +1,27 @@
 {
- "name": "压舱石（低换手蓝筹组合）",
+ "name": "压舱石（低换手 3 只）",
  "holdings": [
   {
    "code": "sz001289",
-   "since": "2026-12-21",
-   "entry_price": 14.03
+   "since": "2026-12-22",
+   "entry_price": 13.85
   },
   {
    "code": "sh601857",
-   "since": "2026-12-21",
-   "entry_price": 12.29
-  },
-  {
-   "code": "sh601628",
-   "since": "2026-12-21",
-   "entry_price": 34.44
+   "since": "2026-12-22",
+   "entry_price": 12.570000000000002
   },
   {
    "code": "sh601288",
-   "since": "2026-12-21",
-   "entry_price": 7.29
-  },
-  {
-   "code": "sh601998",
-   "since": "2026-12-21",
-   "entry_price": 9.14
-  },
-  {
-   "code": "sh600925",
-   "since": "2026-12-21",
-   "entry_price": 3.9
-  },
-  {
-   "code": "sh601988",
-   "since": "2026-12-21",
-   "entry_price": 6.75
-  },
-  {
-   "code": "sh601728",
-   "since": "2026-12-21",
-   "entry_price": 6.98
-  },
-  {
-   "code": "sh601398",
-   "since": "2026-12-21",
-   "entry_price": 8.62
-  },
-  {
-   "code": "sh601319",
-   "since": "2026-12-21",
-   "entry_price": 6.99
-  },
-  {
-   "code": "sh600236",
-   "since": "2026-12-21",
-   "entry_price": 9.69
-  },
-  {
-   "code": "sh600025",
-   "since": "2026-12-21",
-   "entry_price": 11.31
-  },
-  {
-   "code": "sh601158",
-   "since": "2026-12-21",
-   "entry_price": 4.1
-  },
-  {
-   "code": "sh601061",
-   "since": "2026-12-21",
-   "entry_price": 8.55
-  },
-  {
-   "code": "sh601066",
-   "since": "2026-12-21",
-   "entry_price": 21.32
-  },
-  {
-   "code": "sz002736",
-   "since": "2026-12-21",
-   "entry_price": 9.05
-  },
-  {
-   "code": "sz001872",
-   "since": "2026-12-21",
-   "entry_price": 27.1
-  },
-  {
-   "code": "sh601088",
-   "since": "2026-12-21",
-   "entry_price": 50.15
-  },
-  {
-   "code": "sh600000",
-   "since": "2026-12-21",
-   "entry_price": 10.5
-  },
-  {
-   "code": "sh601236",
-   "since": "2026-12-21",
-   "entry_price": 6.35
+   "since": "2026-12-22",
+   "entry_price": 7.419999999999999
   }
  ],
- "last_rebalance": "2026-12-21",
+ "last_rebalance": "2026-12-22",
  "buys": [
   "sz001289",
   "sh601857",
-  "sh601628",
-  "sh601288",
-  "sh601998",
-  "sh600925",
-  "sh601988",
-  "sh601728",
-  "sh601398",
-  "sh601319",
-  "sh600236",
-  "sh600025",
-  "sh601158",
-  "sh601061",
-  "sh601066",
-  "sz002736",
-  "sz001872",
-  "sh601088",
-  "sh600000",
-  "sh601236"
+  "sh601288"
  ],
  "sells": []
 }

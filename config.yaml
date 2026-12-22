@@ -103,37 +103,35 @@ strategies:
     rsi_max: 70
     exit: {atr_mult: 3.0, death_cross: true, weekly_rsi_overbought: 70, time_stop_days: 10, time_stop_atr: 1.0}
 
-# 压舱石（低换手蓝筹组合）：每周五收盘调仓，等权持有
+# 压舱石（低换手组合）。2026-12-22 改为回测收益最高的方案（scripts/best_grid.py anchor，1872 种里的第一名）
 anchor:
-  name: 压舱石（低换手蓝筹组合）
-  window: 20               # 20 日平均换手率，越低排名越前
-  hold: 20                 # 持有 20 只，等权
-  keep_rank: 40            # 已持有的只要还在前 40 名就不卖
+  name: 压舱石（低换手 3 只）
+  window: 120              # 120 日平均换手率，越低排名越前
+  hold: 3                  # 持有 3 只，等权
+  keep_rank: 9             # 已持有的只要还在前 9 名就不卖
   min_amount: 3.0e+7       # 股票池：20 日均成交额 ≥ 3000 万
   min_float_mv: 1.0e+9     #         流通市值 ≥ 10 亿
-  loss_quarters: 4         #         排除连续 4 季扣非亏损；另排除 ST、上市不满 60 天、30 天内大额解禁
+  loss_quarters: 2         #         排除连续 2 季扣非亏损；近 4 季净利润合计亏损的也排除
+  need_profit: true
   rebalance_weekday: 4     # 周五收盘调仓（0 = 周一）
-  max_gap_days: 7          # 距上次调仓超过 7 天也调（周五休市时）
-  small:                   # 小资金版：同一个排名，只拿 5 只，跌出前 15 名才换（回测年化约 11.9%，回撤约 -25%）
-    name: 压舱石小资金版（5 只）
-    hold: 5
-    keep_rank: 15
+  every_weeks: 4           # 每 4 周调一次
+  max_gap_days: 31         # 距上次调仓超过 31 天也调（周五休市时）
 
 # 净水回踩：因子池（低波动 + 低换手 + 低 PB 排名前 10%）里的完整版新版 A 信号。见 screener/jingshui.py
 jingshui:
   name: 净水回踩
-  base: A2                 # 买点用 strategies.A2 的 8 条
-  no60_base: A2N           # 对照版：同样的条件，去掉 60 日线（只做纸上交易对比）
+  base: A2N                # 买点用 strategies.A2N 的 7 条（A2 去掉 60 日线，2026-12-22 换成回测收益最高的）
   pool_pct: 0.10           # 因子池 = 三因子综合排名前 10%
   window: 20               # 波动率、换手率都看 20 日
   min_amount: 3.0e+7       # 股票池：20 日均成交额 ≥ 3000 万（A2 自身另要求 ≥ 5000 万）
   min_float_mv: 1.0e+9     #         流通市值 ≥ 10 亿
   loss_quarters: 4         #         排除连续 4 季扣非亏损
 
-# 独立思考：大盘恐慌（跌停 ≥ 50 家）后买"业绩改善 + 前期跌得多"的股票，平时空仓。见 screener/duli.py
+# 独立思考：大盘恐慌（跌停 ≥ 50 家，或 5 日累计跌 ≥ 5%）后买"业绩改善 + 前期跌得多"的股票，平时空仓。见 screener/duli.py
 duli:
   name: 独立思考
   panic_min: 50            # 股票池跌停家数达到这个数，当天收盘出信号
+  drop5: -0.05             # 或者：股票池等权 5 日累计涨跌 ≤ -5%
   hold_days: 10            # 持有 10 个交易日（含买入日）
   top: 20                  # 候选名单取前 20 名
   buy: 5                   # 买其中 5 只
@@ -144,18 +142,18 @@ duli:
   max_float_mv: 5.0e+10
   exclude_industries: [银行, 煤炭, 公用事业, 交通运输, 石油石化]
   loss_quarters: 2         # 连续 ≥ 2 季扣非亏损的剔除；近 4 季净利润合计亏损的也剔除
-  hot_top: 0.80            # 波动、单日最大涨幅、换手排在最高 20% 的剔除
+  hot_filter: false        # 热门股排雷（近期涨停 / 跌停、高波动、高换手）：关掉后回测收益更高
+  hot_top: 0.80            # 打开时：波动、单日最大涨幅、换手排在最高 20% 的剔除
+  spread_industry: false   # false = 直接买前 5 名；true = 每个行业先取一只
 
 # 纸上交易：每个池子一个模拟账户，每天收盘结算。状态在 data/portfolio/paper.json
 # 统一规则：收盘决定，第二天开盘成交；开盘涨停买不进、一字跌停卖不出；100 股取整；成本同 backtest
 paper:
   capital: 1000000         # 每个账户起始资金（元）
   books:
-    JS: {name: 净水回踩, source: jingshui, slots: 5, take_profit: 0.20, max_days: 60}
-    JN: {name: 净水回踩（去掉60日线）, source: jingshui_no60, slots: 5, take_profit: 0.20, max_days: 60}   # 对照：其他规则和 JS 完全一样
+    JS: {name: 净水回踩, source: jingshui, slots: 5, take_profit: 0.25, max_days: 60}
     DL: {name: 独立思考, source: duli, slots: 5, take_profit: null, max_days: 10, round: true}   # 恐慌日才买；一轮卖完才开下一轮
-    AN: {name: 压舱石, source: anchor}                       # 跟随压舱石每周调仓，等权 20 只
-    AS: {name: 压舱石小资金版, source: anchor_small, slots: 5, keep_rank: 15}   # 跟随小资金版，等权 5 只
+    AN: {name: 压舱石, source: anchor}                       # 跟随压舱石调仓（每 4 周），等权 3 只
     A:  {name: A 趋势回调, source: A, slots: 5, take_profit: 0.20, max_days: 60}    # A/B/C 用和净水回踩相同的买卖规则做对照
     B:  {name: B 超跌反弹, source: B, slots: 5, take_profit: 0.20, max_days: 60}
     C:  {name: C 放量突破, source: C, slots: 5, take_profit: 0.20, max_days: 60}

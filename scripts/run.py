@@ -447,7 +447,7 @@ def main() -> int:
                     "ret": p / h["entry_price"] - 1 if h.get("entry_price") and h["entry_price"] == h["entry_price"] else None,
                     "rank": rk, "turnover": float(ranks.at[c, "turnover"]) if c in ranks.index else None,
                     "warn": rk is None or rk > AV["keep_rank"]})
-            nxt = pd.Timestamp(st.get("last_rebalance") or today) + pd.Timedelta(days=1)
+            nxt = pd.Timestamp(st.get("last_rebalance") or today) + pd.Timedelta(days=max(1, 7 * A.get("every_weeks", 1) - 4))
             while nxt.weekday() != A["rebalance_weekday"]:
                 nxt += pd.Timedelta(days=1)
             return {
@@ -469,16 +469,15 @@ def main() -> int:
     except Exception as e:
         print("压舱石计算失败：", e)
 
-    # ---- 净水回踩（因子池前 10% 里的完整版新版 A）
-    js_out, js_buy, js_watch, js_no60 = None, [], [], []
+    # ---- 净水回踩（因子池前 10% 里的回踩信号）
+    js_out, js_buy, js_watch = None, [], []
     try:
         J = cfg["jingshui"]
         pl = jingshui.pool(w, qfq, fund, res, names, cfg)
         js_buy, js_watch = jingshui.signals(res, pl, cfg, exclude=bad)
-        js_no60, _ = jingshui.signals(res, pl, cfg, exclude=bad, base=J["no60_base"])      # 对照版
         inp = pl[pl["in_pool"]]
         js_out = {"name": J["name"], "pool_pct": J["pool_pct"], "universe": int(len(pl)), "pool_size": int(len(inp)),
-                  "buy": js_buy, "watch": js_watch, "no60": js_no60,
+                  "buy": js_buy, "watch": js_watch,
                   "pool": [{"code": c, "rank": int(r["rank"]), "score": float(r["score"]), "vol20": float(r["vol20"]),
                             "turn20": float(r["turn20"]), "pb": float(r["pb"]) if r["pb"] == r["pb"] else None}
                            for c, r in inp.iterrows()]}
@@ -494,7 +493,7 @@ def main() -> int:
         dl_buy = dl["order"] if dl["signal"] else []
         pick = set(dl["order"][:J2["buy"]])
         dl_out = paper.clean({
-            "name": J2["name"], "ndt": dl["ndt"], "need": dl["need"], "signal": dl["signal"], "buy_n": J2["buy"],
+            "name": J2["name"], "ndt": dl["ndt"], "need": dl["need"], "m5": dl["m5"], "drop5": dl["drop5"], "signal": dl["signal"], "buy_n": J2["buy"],
             "hold_days": J2["hold_days"], "universe": dl["universe"], "eligible": dl["eligible"], "series": dl["series"],
             "rounds": [{"date": f"{d:%Y-%m-%d}", "ndt": dict(dl["series"])[f"{d:%Y-%m-%d}"]} for d in dl["rounds"]],
             "cand": [{"code": c, "rank": int(r["rank"]), "order": dl["order"].index(c) + 1, "pick": c in pick,
@@ -515,7 +514,7 @@ def main() -> int:
         if mode == "close" and not args.no_save:
             paper.ensure_books(st, cfg, day, float(idx_close.iloc[-1]))
             paper.settle(st, day, qi, fac_now, cfg, ctx)
-            lists = {"jingshui": js_buy, "jingshui_no60": js_no60, "duli": dl_buy, **{k: [r["代码"] for r in rows] for k, (rows, _) in strat_rows.items()}}
+            lists = {"jingshui": js_buy, "duli": dl_buy, **{k: [r["代码"] for r in rows] for k, (rows, _) in strat_rows.items()}}
             paper.decide(st, day, lists, anchor_lists, qi, fac_now, cfg, ctx)
             paper.save(st)
         if st.get("books"):
@@ -580,8 +579,8 @@ def main() -> int:
     if anchor_out:
         ar = [{"代码": h["code"], "名称": h["name"], "行业": h["industry"], "现价": fmt(h["price"]),
                "持有以来": fmt(h["ret"], 1, True) if h["ret"] is not None else "-", "排名": h["rank"] or "-",
-               "提示": "周五可能卖出" if h["warn"] else ""} for h in anchor_out["holdings"]]
-        lines += [f"## 压舱石（低换手蓝筹组合）：持有 {len(ar)} 只", "",
+               "提示": "下次调仓可能卖出" if h["warn"] else ""} for h in anchor_out["holdings"]]
+        lines += [f"## 压舱石（低换手组合）：持有 {len(ar)} 只", "",
                   f"上次调仓 {anchor_out['last_rebalance']}，下次调仓 {anchor_out['next_rebalance']} 收盘。"
                   f"本次买入：{'、'.join(b['name'] for b in anchor_out['buys']) or '无'}；"
                   f"卖出：{'、'.join(x['name'] for x in anchor_out['sells']) or '无'}。", "", md_table(ar)]
@@ -596,16 +595,16 @@ def main() -> int:
                "现价": fmt(qi.at[c, "price"]) if c in qi.index else "-",
                "池内排名": next((x["rank"] for x in js_out["pool"] if x["code"] == c), "-")} for c in js_buy]
         lines += [f"## 净水回踩：买入信号 {len(jr)} 只，观察 {len(js_watch)} 只", "",
-                  f"因子池（低波动 + 低换手 + 低 PB 前 {js_out['pool_pct']:.0%}）{js_out['pool_size']} 只里的完整版新版 A 信号。"
-                  "第二天开盘买，收盘涨到 +20% 或满 12 周卖出。", "", md_table(jr)]
+                  f"因子池（低波动 + 低换手 + 低 PB 前 {js_out['pool_pct']:.0%}）{js_out['pool_size']} 只里的回踩信号。"
+                  "第二天开盘买，收盘涨到 +25% 或满 12 周卖出。", "", md_table(jr)]
     if dl_out:
         dr = [{"顺序": x["order"], "代码": x["code"], "名称": names.get(x["code"], ""), "行业": ind_map.get(x["code"], "-"),
                "现价": fmt(qi.at[x["code"], "price"]) if x["code"] in qi.index else "-",
                "单季扣非(亿)": fmt(x["dedt"]), "同比增量(亿)": fmt(x["yoy"]), "20日涨幅": fmt(x["d20"], 1, True),
                "60日涨幅": fmt(x["d60"], 1, True)} for x in sorted(dl_out["cand"], key=lambda x: x["order"])]
         head = (f"**出信号：明天开盘买前 {dl_out['buy_n']} 只**（正在持有上一轮时不加仓），持有 {dl_out['hold_days']} 个交易日。"
-                if dl_out["signal"] else f"没有信号，不买。下面是预备名单，跌停达到 {dl_out['need']} 家才买前 {dl_out['buy_n']} 只。")
-        lines += [f"## 独立思考：今天跌停 {dl_out['ndt']} 家 / 需要 {dl_out['need']} 家", "", head, "", md_table(dr)]
+                if dl_out["signal"] else f"没有信号，不买。下面是预备名单，跌停达到 {dl_out['need']} 家、或 5 日累计跌 5% 才买前 {dl_out['buy_n']} 只。")
+        lines += [f"## 独立思考：今天跌停 {dl_out['ndt']} 家 / 需要 {dl_out['need']} 家；5 日累计 {dl_out['m5'] * 100:+.1f}% / 需要 ≤ -5%", "", head, "", md_table(dr)]
     if paper_out:
         pr = [{"账户": b["name"], "开始": b["start"], "总收益": fmt(b["ret"], 2, True),
                "同期沪深300": fmt(b["idx_ret"], 2, True), "已实现盈亏": fmt(b["realized"], 0),

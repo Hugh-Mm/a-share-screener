@@ -1,17 +1,14 @@
 """独立思考：大盘恐慌时，买"业绩在改善、但前期跌得多"的股票。平时空仓。独立于净水回踩（直接排除它的因子池）。
 
-时机：股票池里跌停 ≥ panic_min（50）家的当天收盘出信号，第二天开盘买 5 只，持有 10 个交易日卖出；
-      一轮没卖完之前不再开新的一轮；不设止损止盈
-  数跌停用的股票：非 ST、上市满 120 天、20 日均成交额 ≥ 3000 万、流通市值 ≥ 10 亿（按前一天的条件判断）
+时机（任一满足，当天收盘出信号）：股票池跌停 ≥ panic_min（50）家；或股票池等权 5 日累计涨跌 ≤ drop5（-5%）
+      第二天开盘买 5 只，持有 10 个交易日卖出；一轮没卖完之前不再开新的一轮；不设止损止盈
+  数跌停、算 5 日涨跌用的股票：非 ST、上市满 120 天、20 日均成交额 ≥ 3000 万、流通市值 ≥ 10 亿
 选股池：非 ST、上市满 120 天、20 日均成交额 ≥ 3000 万、流通市值 20~500 亿、不含创业板、
         不含银行 / 煤炭 / 公用事业 / 交通运输 / 石油石化，不含净水回踩因子池
-排雷：近 5 天有涨停、近 20 天有跌停、20 日波动 / 20 日最大单日涨幅 / 20 日换手 各最高 20%；
-      连续 ≥ 2 季扣非亏损；近 4 季净利润合计亏损（否则"业绩改善"会选出一堆只是亏得少了的公司）
-打分：扣非同比增量 ÷ 总市值（越大越好）、20 日涨幅（越小越好）、60 日涨幅（越小越好），三项百分位相加，取前 20 名；
-      再按名次每个行业取一只，买前 5 只（开盘买不进的由后面的替补）
+排雷：连续 ≥ 2 季扣非亏损、近 4 季净利润合计亏损（热门股排雷 hot_filter 默认关：关掉回测收益更高）
+打分：扣非同比增量 ÷ 总市值（越大越好）、20 日涨幅（越小越好）、60 日涨幅（越小越好），三项百分位相加，买前 5 名
 
-研究依据：reports/combo_search.md、reports/panic_value.md
-规则和 scripts/panic_value.py 里"网页的挑法"一致（53 次信号、265 只逐一核对过）
+2026-12-22 换成回测收益最高的方案（scripts/best_grid.py duli），见 reports/best_grid.md
 """
 from __future__ import annotations
 
@@ -48,9 +45,12 @@ def scan(w: dict, qfq: pd.DataFrame, fund: dict, names: pd.Series, js_pool, ind_
     u = (liquid & (fmv >= J["count_min_float_mv"])).values & not_st[None]
     n_dt = np.r_[0, (u[:-1] & dt[1:]).sum(1)]
     ser = pd.Series(n_dt, index=ct.index).iloc[-days:]
+    m5 = np.log1p(r.where(u).mean(axis=1).fillna(0)).rolling(5).sum().iloc[-days:]       # 股票池等权 5 日累计
+    d5 = J.get("drop5")
+    fire = (ser >= J["panic_min"]) | ((m5 <= d5) if d5 else False)
     rounds, nxt = [], -1
-    for i, x in enumerate(ser.values):
-        if x >= J["panic_min"] and i >= nxt:
+    for i, x in enumerate(fire.values):
+        if x and i >= nxt:
             rounds.append(ser.index[i])
             nxt = i + J["hold_days"]
 
@@ -72,6 +72,8 @@ def scan(w: dict, qfq: pd.DataFrame, fund: dict, names: pd.Series, js_pool, ind_
     hot = zt5 | dt20
     for x in (vol20, max20, turn20):
         hot |= (rk(x) > J["hot_top"]).fillna(False)
+    if not J.get("hot_filter", True):
+        hot[:] = False
     blue = (fl >= J["max_float_mv"]) | industry.isin(J["exclude_industries"])
     F = c.ffill()
     d20, d60 = F.iloc[-1] / F.iloc[-21] - 1, F.iloc[-1] / F.iloc[-61] - 1
@@ -84,17 +86,17 @@ def scan(w: dict, qfq: pd.DataFrame, fund: dict, names: pd.Series, js_pool, ind_
     tmv = qfq.ffill().iloc[-1] * store.read_meta("shares").set_index("code")["total_shares"].reindex(codes)
     imp = f1["yoy"] / tmv
     ttm = fin.dropna(subset=["ttm"]).drop_duplicates("code", keep="last").set_index("code")["ttm"].reindex(codes)
-    lossy = (fund["loss_streak"].iloc[-1].reindex(codes) >= J["loss_quarters"]) | ~(ttm > 0)
+    lossy = fundpanel.lossy_now(codes, fund, J["loss_quarters"], None if live else last)
     ok = base & ~hot & ~blue & ~lossy
     score = (rk(imp).fillna(0.5) + (1 - rk(d20)).fillna(0.5) + (1 - rk(d60)).fillna(0.5)) / 3
     df = pd.DataFrame({"score": score, "imp": imp, "dedt": f1["dedt_q"], "yoy": f1["yoy"], "period": f1["period"],
                        "d20": d20, "d60": d60, "fmv": fl, "tmv": tmv, "pe": tmv / ttm, "industry": industry})[ok]
     df = df.sort_values("score", ascending=False, kind="stable").head(J["top"])
     df.insert(0, "rank", range(1, len(df) + 1))
-    # 买入顺序：先每个行业取一只（分散），凑不够再按名次补；后面的是开盘买不进时的替补
-    first = df.drop_duplicates("industry").index
+    # 买入顺序：按名次（或先每个行业取一只再按名次补）；后面的是开盘买不进时的替补
+    first = df.drop_duplicates("industry").index if J.get("spread_industry", True) else df.index
     order = list(first) + [x for x in df.index if x not in set(first)]
     n = int(ser.iloc[-1])
-    return {"ndt": n, "need": J["panic_min"], "signal": n >= J["panic_min"], "rounds": rounds,
+    return {"ndt": n, "need": J["panic_min"], "signal": bool(fire.iloc[-1]), "m5": float(np.expm1(m5.iloc[-1])), "drop5": d5, "rounds": rounds,
             "series": [[f"{d:%Y-%m-%d}", int(x)] for d, x in ser.items()], "cand": df, "order": order,
             "universe": int(base.sum()), "eligible": int(ok.sum())}

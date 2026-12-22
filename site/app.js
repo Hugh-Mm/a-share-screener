@@ -129,8 +129,6 @@
       { k: "turn20", t: "日均换手", f: (r) => pct(r.turn20, 2, false) },
       { k: "pb", t: "PB", f: (r) => num(r.pb, 2) }, C.rsi5, C.vr, C.trend, C.excl];
     table($("#js-buy"), cols, buy, { sortKey: "rank", asc: true, empty: "今天没有信号（这个策略信号很少，平均每天不到 1 只）" });
-    const extra = (J.no60 || []).filter((c) => !bset.has(c));
-    table($("#js-no60"), cols, extra.map(mk), { sortKey: "rank", asc: true, empty: "今天没有多出来的信号" });
     table($("#js-watch"), cols, watch, { sortKey: "rank", asc: true, empty: "无" });
     table($("#js-pool"), [...cols, { k: "sig", t: "状态", f: (r) => (bset.has(r.code) ? '<span class="tag up">买入</span>' : wset.has(r.code) ? '<span class="tag">观察</span>' : ""),
       sv: (r) => (bset.has(r.code) ? 2 : wset.has(r.code) ? 1 : 0) }], J.pool.map((x) => mk(x.code)), { sortKey: "rank", asc: true });
@@ -144,18 +142,18 @@
     const active = !!bk && bk.positions.some((p) => !p.selling);
     const live = D.mode === "intraday" ? "（盘中，以收盘为准）" : "";
     $("#dl-state").innerHTML = J.signal
-      ? (active ? `<b>今天跌停 ${J.ndt} 家，达到信号线</b>${live}，但上一轮还没卖完，不加仓。`
-        : `<b>出信号：今天跌停 ${J.ndt} 家</b>${live}。规则是下一个交易日开盘买下面标"买入"的 ${J.buy_n} 只，持有 ${J.hold_days} 个交易日。`)
-      : `<b>今天没有信号，不买</b>${live}。跌停 ${J.ndt} 家，还差 ${J.need - J.ndt} 家才到 ${J.need} 家。`;
+      ? (active ? `<b>今天达到信号线</b>（跌停 ${J.ndt} 家，5 日累计 ${pct(J.m5, 1)}）${live}，但上一轮还没卖完，不加仓。`
+        : `<b>出信号：跌停 ${J.ndt} 家，全市场 5 日累计 ${pct(J.m5, 1)}</b>${live}。规则是下一个交易日开盘买下面标"买入"的 ${J.buy_n} 只，持有 ${J.hold_days} 个交易日。`)
+      : `<b>今天没有信号，不买</b>${live}。跌停 ${J.ndt} 家，需要 ${J.need} 家；全市场 5 日累计 ${pct(J.m5, 1)}，需要跌到 ${pct(J.drop5, 0)}。`;
     const lastR = J.rounds.length ? J.rounds[J.rounds.length - 1].date : "-";
-    $("#dl-tiles").innerHTML = [["今天跌停 / 需要", `${J.ndt} / ${J.need} 家`], ["最近一次信号", lastR], ["排雷后可选", `${J.eligible} 只`],
+    $("#dl-tiles").innerHTML = [["今天跌停 / 需要", `${J.ndt} / ${J.need} 家`], ["最近一次信号", lastR], ["全市场 5 日累计 / 需要", `${pct(J.m5, 1)} / ${pct(J.drop5, 0)}`],
       ["纸上账户", bk ? (bk.positions.length ? `持有 ${bk.positions.length} 只` : "空仓等待") : "-"]]
       .map(([l, v]) => `<div class="tile"><div class="v" style="font-size:20px">${v}</div><div class="l">${l}</div></div>`).join("");
     const go = J.signal && !active;
     $("#dl-list-title").textContent = go ? "买入名单" : "预备名单（现在不买）";
     $("#dl-list-hint").textContent = go ? `前 ${J.buy_n} 只开盘买不进时，按顺序由后面的替补。`
       : `按今天的数据，如果现在出信号会买前 ${J.buy_n} 只。名单每天会变，只供提前研究。`;
-    table($("#dl-cand"), [{ k: "order", t: "顺序", tip: "先按名次每个行业取一只，再按名次补" },
+    table($("#dl-cand"), [{ k: "order", t: "顺序", tip: "打分名次" },
       { k: "pick", t: "状态", left: true, sv: (r) => +r.pick, f: (r) => (r.pick ? `<span class="tag ${go ? "up" : ""}">${go ? "买入" : "正选"}</span>` : '<span class="muted">替补</span>') },
       C.code, C.name, C.ind, C.price, C.chg,
       { k: "yoy", t: "扣非同比增量(亿)", tip: "最新单季扣非净利润比去年同期多多少", f: (r) => num(r.yoy), cls: (r) => updn(r.yoy) },
@@ -184,8 +182,8 @@
   // ---------------------------------------------------------------- 纸上交易
   let paperDone = false;
   const money = (x) => (isNum(x) ? Math.round(x).toLocaleString("zh-CN") : "-");
-  const PCOL = { JS: "--series-1", AN: "--series-2", A: "--series-3", B: "--series-4", C: "--series-5", AS: "--series-6", DL: "--series-7", JN: "--series-1" };   // 颜色跟着账户走
-  const PDOT = { JN: 1 };          // 对照账户：和净水回踩同色、点线
+  const PCOL = { JS: "--series-1", AN: "--series-2", A: "--series-3", B: "--series-4", C: "--series-5", AS: "--series-6", DL: "--series-7", };   // 颜色跟着账户走
+  const PDOT = {};                 // 需要点线的账户
   function renderPaper() {
     if (paperDone) return;
     paperDone = true;
@@ -230,7 +228,7 @@
   function paperBook(key) {
     const b = D.paper.books.find((x) => x.key === key);
     if (!b) return;
-    const rule = b.source === "anchor" ? "跟随压舱石每周调仓，等权 20 只" : b.source === "anchor_small" ? "跟随压舱石小资金版每周调仓，等权 5 只" : b.source === "duli" ? `跌停 ≥ 50 家才买，${b.slots} 只，持有 ${b.max_days} 个交易日` : `最多 ${b.slots} 只；收盘涨到 +${(b.take_profit * 100).toFixed(0)}% 或满 ${b.max_days} 个交易日卖出`;
+    const rule = b.source === "anchor" ? `跟随压舱石调仓（每 4 周），等权 ${b.slots} 只` : b.source === "anchor_small" ? "跟随压舱石小资金版每周调仓，等权 5 只" : b.source === "duli" ? `恐慌时才买，${b.slots} 只，持有 ${b.max_days} 个交易日` : `最多 ${b.slots} 只；收盘涨到 +${(b.take_profit * 100).toFixed(0)}% 或满 ${b.max_days} 个交易日卖出`;
     $("#pp-tiles").innerHTML = [["总资产", money(b.equity)], ["总收益", pct(b.ret)], ["现金", money(b.cash)],
       ["已实现 / 浮动盈亏", `${money(b.realized)} / ${money(b.unrealized)}`],
       ["最好一笔", b.best ? `${esc(b.best.name)} ${pct(b.best.ret, 1)}` : "-"], ["最差一笔", b.worst ? `${esc(b.worst.name)} ${pct(b.worst.ret, 1)}` : "-"],
@@ -281,8 +279,8 @@
         { k: "since", t: "买入日" }, { k: "entry", t: "买入参考价", f: (r) => num(r.entry) },
         { k: "ret", t: "持有以来", f: (r) => pct(r.ret, 1), cls: (r) => updn(r.ret) },
         { k: "rank", t: "当前排名", f: (r) => r.rank ?? "池外" },
-        { k: "turnover", t: "日均换手(20日)", f: (r) => pct(r.turnover, 2, false) },
-        { k: "warn", t: "提示", left: true, f: (r) => (r.warn ? `<span class="warn">⚠ 已跌出前${a.keep_rank}，周五可能卖出</span>` : ""), sv: (r) => +r.warn }];
+        { k: "turnover", t: "日均换手(120日)", f: (r) => pct(r.turnover, 2, false) },
+        { k: "warn", t: "提示", left: true, f: (r) => (r.warn ? `<span class="warn">⚠ 已跌出前${a.keep_rank}，下次调仓可能卖出</span>` : ""), sv: (r) => +r.warn }];
       if (cap > 0) cols.push({ k: "sh", t: "建议股数", f: (r) => (r.price > 0 ? Math.floor(per / r.price / 100) * 100 : "-"),
         sv: (r) => (r.price > 0 ? per / r.price : 0) });
       table($("#an-hold"), cols, a.holdings, { sortKey: "rank", asc: true });
@@ -301,7 +299,7 @@
         { k: "since", t: "买入日" }, { k: "entry", t: "买入参考价", f: (r) => num(r.entry) },
         { k: "ret", t: "持有以来", f: (r) => pct(r.ret, 1), cls: (r) => updn(r.ret) },
         { k: "rank", t: "当前排名", f: (r) => r.rank ?? "池外" },
-        { k: "turnover", t: "日均换手(20日)", f: (r) => pct(r.turnover, 2, false) },
+        { k: "turnover", t: "日均换手(120日)", f: (r) => pct(r.turnover, 2, false) },
         { k: "lot", t: "一手金额", f: (r) => (r.price > 0 ? Math.round(r.price * 100).toLocaleString("zh-CN") : "-"), sv: (r) => r.price },
         { k: "sh", t: "建议股数", tip: "按上面填的投入金额 ÷ 5 计算", f: (r) => (scap() > 0 && r.price > 0 ? Math.floor(scap() / r.price / 100) * 100 : "-"), sv: (r) => r.price },
         { k: "warn", t: "提示", left: true, f: (r) => (r.warn ? `<span class="warn">⚠ 已跌出前${sm.keep_rank}，周五可能卖出</span>` : ""), sv: (r) => +r.warn }],
@@ -315,7 +313,7 @@
     if (sm) drawSmall();
     const held = new Set(a.holdings.map((h) => h.code));
     table($("#an-top"), [{ k: "rank", t: "排名" }, C.code, C.name,
-      { k: "turnover", t: "日均换手(20日)", f: (r) => pct(r.turnover, 2, false) },
+      { k: "turnover", t: "日均换手(120日)", f: (r) => pct(r.turnover, 2, false) },
       { k: "h", t: "", f: (r) => (held.has(r.code) ? "持有中" : ""), sv: (r) => +held.has(r.code) }], a.top, { sortKey: "rank", asc: true });
     table($("#an-hist"), [{ k: "date", t: "日期", left: true }, { k: "action", t: "操作", cls: (r) => (r.action === "买入" ? "up" : "down") },
       C.code, C.name, { k: "price", t: "价格", f: (r) => num(r.price) }], (a.history || []).slice().reverse(), { empty: "暂无" });
