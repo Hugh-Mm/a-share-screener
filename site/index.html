@@ -114,17 +114,28 @@
       <h2>纸上交易</h2>
       <p class="hint">每天收盘结算。<b>三策略组合</b>把资金平分给三个主策略；后面是每个策略单独一个账户，A、B、C 是测试对照（2026-12-23 换了新规则，账户从头开始）。</p>
       <div class="seg" id="pp-group" role="tablist" aria-label="起始资金">
+        <button role="tab" data-g="mine">自己填金额</button>
         <button role="tab" data-g="big">100 万元账户</button>
-        <button role="tab" data-g="small">2 万元账户</button>
       </div>
-      <div id="pp-small-note">
-        <p class="hint">每种规则各拿 2 万元单独做，买卖规则和 100 万元账户一样，另外加上小资金的真实限制：佣金每笔最低 5 元；只能买主板（创业板、科创板有资金门槛）；一手超过每只的额度就换下一只。
-          三策略组合每份只有约 6,667 元，所以只数从 13 只减到 8 只。</p>
-        <h3>回测：同样的规则，2 万和 100 万差多少</h3>
-        <p class="hint">2017 年至今，按当时的真实股价算。收益都是从很多方案里挑出来的，实际要打折看。详见
-          <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/small_2w.md">2 万元账户测试</a>。</p>
-        <div class="tbl-wrap"><table id="pp-bt"></table></div>
-        <h3>实际跟踪</h3>
+      <div id="pp-mine">
+        <form class="hform" id="pp-form">
+          <label>账户金额（元）<input id="pp-cap-in" inputmode="numeric" autocomplete="off"></label>
+          <label>从哪天收盘开始<select id="pp-start"></select></label>
+          <button type="submit">重新计算</button>
+        </form>
+        <p class="hint" id="pp-mine-msg" aria-live="polite"></p>
+        <h3>推荐买什么</h3>
+        <div class="filters"><label>规则：<select id="pp-rec-pick"></select></label><button type="button" class="ghost sm" id="pp-to-hold">用这个金额去持仓页记录</button></div>
+        <p class="hint" id="pp-rec-s"></p>
+        <div class="tbl-wrap"><table id="pp-rec"></table></div>
+        <details class="watch" id="pp-rec-no" hidden></details>
+        <div id="pp-tier-box">
+          <h3 id="pp-tier-t"></h3>
+          <p class="hint">2017 年至今的回测，在 3 千到 100 万之间按几档算好再估算。收益都是从很多方案里挑出来的，<b>实际要打折看</b>。</p>
+          <div class="tbl-wrap"><table id="pp-bt"></table></div>
+        </div>
+        <h3>按这个金额模拟下来</h3>
+        <p class="hint">在你的浏览器里按每天收盘的公开记录重新算的，金额不会上传。</p>
       </div>
       <div class="tbl-wrap"><table id="pp-sum"></table></div>
       <div class="legend" id="pp-legend"></div>
@@ -143,11 +154,11 @@
       <h3>已平仓（每笔盈亏和原因）</h3>
       <div class="tbl-wrap"><table id="pp-closed"></table></div>
       <div class="grid2">
-        <div><h3>亏损原因统计</h3><div class="tbl-wrap"><table id="pp-causes"></table></div></div>
+        <div id="pp-causes-box"><h3>亏损原因统计</h3><div class="tbl-wrap"><table id="pp-causes"></table></div></div>
         <div><h3>明天开盘的单子</h3><div class="tbl-wrap"><table id="pp-orders"></table></div></div>
       </div>
       <details class="watch"><summary>结算规则和盈亏原因怎么算</summary>
-      <p class="hint">每个池子一个模拟账户，起始资金各 <span id="pp-cap"></span> 元（另有一组 2 万元的），每天收盘结算：收盘决定，<b>第二天开盘成交</b>；开盘涨停买不进、一字跌停卖不出；100 股取整；
+      <p class="hint">每个池子一个模拟账户，起始资金各 <span id="pp-cap"></span> 元，每天收盘结算：收盘决定，<b>第二天开盘成交</b>；开盘涨停买不进、一字跌停卖不出；100 股取整；
         佣金、印花税、滑点都已扣除；收益按复权价计算，分红不会被算成亏损。
         <b>静水回踩、A、B、C</b> 最多 5 只，满 12 周或涨到目标就卖（静水 +25%，A/B/C +20%），不设止损；<b>压舱石</b>跟随它自己的调仓（每 4 周，3 只）；<b>独立思考</b>只在恐慌日买，持有 10 个交易日，平时空仓。
         <b>三策略组合</b>的每一份按同样的规则单独下单，每 12 个月把三份资金重新平分一次（只转现金，不为此卖股票）。</p>
@@ -232,7 +243,7 @@
         <div class="tbl-wrap"><table id="hold-other"></table></div>
       </div>
       <h2>有没有照规则做</h2>
-      <p class="hint">和同样规模的三策略组合纸上账户逐笔对照。实际亏钱时，先看这里：是策略在亏，还是没照做。</p>
+      <p class="hint">和“同样本金、同一天开始”的三策略组合模拟账户逐笔对照。实际亏钱时，先看这里：是策略在亏，还是没照做。</p>
       <div id="hold-cmp"></div>
       <div id="hold-closed-box" hidden>
         <h2>已卖出</h2>
@@ -336,6 +347,7 @@
 </div>
 <script src="vendor/lightweight-charts.standalone.production.js"></script>
 <script src="plan.js"></script>
+<script src="sim.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

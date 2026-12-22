@@ -243,23 +243,135 @@
     $("#pp-cap").textContent = money(P.capital);
     const ord = ["MX", "JS", "DL", "AN"];           // 组合和主策略排前面
     P.books.sort((x, y) => (ord.indexOf(base(x.key)) + 1 || 9) - (ord.indexOf(base(y.key)) + 1 || 9));
-    $("#pp-group").hidden = !P.books.some((b) => b.group === "small");
     $$("#pp-group button").forEach((b) => { b.onclick = () => paperGroup(b.dataset.g); });
-    paperGroup("big");
+    paperGroup("mine");
   }
-  const base = (k) => k.replace(/^S\./, "");         // 2 万元账户的键 = S. + 原账户的键
-  function paperGroup(g) {
-    const P = D.paper, sm = g === "small", books = P.books.filter((b) => (b.group || "big") === g), S2 = P.small || {};
+  const base = (k) => k.replace(/^[SU]\./, "");         // S. = 2 万元账户，U. = 自己填金额的账户
+
+  // ---- 自己填金额：用每天收盘的公开记录（data/tape），在浏览器里按这个金额重算每种规则（sim.js）
+  const MK = "a-share-mine";
+  let tapeP = null;
+  function loadTape() {
+    if (!tapeP) {
+      tapeP = Promise.all((D.tape || []).map((m) => fetch(`data/tape/${m}.json?v=${D.date}`, { cache: "no-cache" }).then((x) => { if (!x.ok) throw new Error(x.status); return x.json(); })))
+        .then((ms) => { const T = Sim.join(ms); if (!T.days.length) throw new Error("空"); return T; });
+      tapeP.catch(() => { tapeP = null; });
+    }
+    return tapeP;
+  }
+  const mineOpt = (cap) => {
+    const Q = D.paper.plan, h = getP() || {};
+    return { commission: Q.commission, stamp_tax: Q.stamp_tax, slippage: Q.slippage, keep_rank: Q.keep_rank, rebalance_months: Q.rebalance_months, min_fee: Q.min_fee, afford: true, boards: { gem: cap >= 1e5 || !!h.gem, star: cap >= 5e5 || !!h.star } };
+  };
+  /** 用 cap 元、从 start 那天收盘开始按规则 k 做，整理成和其他纸上账户一样的格式 */
+  function mineBook(T, k, cap, start, o) {
+    const Q = D.paper.plan, rules = Q.rules, parts = k === "MX" ? (cap >= Q.switch_at ? Q.big_slots : Q.small_slots) : { [k]: rules[k].slots };
+    const x = Sim.run(T, cap, start, parts, rules, o);
+    if (!x) return null;
+    const live = D.date >= x.end, i0 = T.days.findIndex((d) => d.d === x.start), end = T.days[T.days.length - 1], idx0 = T.days[i0].idx, idxAt = Object.fromEntries(T.days.map((d) => [d.d, d.idx]));
+    const idxNow = live && D.date > x.end ? D.market.close : end.idx, name = (c) => nameOf(c) === c ? T.names[c] || c : nameOf(c), since = (a, b) => `同期沪深300 ${pct(b / a - 1, 1)}`;
+    const out = { key: "U." + k, name: k === "MX" ? "三策略组合" : rules[k].name, group: "mine", source: k === "MX" ? "combo" : { JS: "jingshui", DL: "duli", AN: "anchor" }[k] || k, start: x.start, capital: cap, cash: 0, fees: 0,
+      slots: Object.values(parts).reduce((a, b) => a + b, 0), take_profit: k === "MX" ? null : rules[k].take_profit, max_days: k === "MX" ? null : rules[k].max_days, positions: [], closed: [], pending_buys: [], pending_sells: [], skipped: [], loss_causes: {}, parts: [], tape_end: x.end };
+    let eq = 0;
+    Object.entries(x.parts).forEach(([q, b]) => {
+      const from = rules[q].name, selling = new Set(b.sells.map((z) => z.code));
+      let pe = b.cash;
+      b.pos.forEach((p) => {
+        const w = byCode.get(p.code) || {}, v = Sim.val(p, live ? w.price : null, live ? w.fac : null), before = Object.entries(idxAt).filter(([d]) => d < p.buy_date).pop();
+        pe += v;
+        out.positions.push({ from, code: p.code, name: name(p.code), industry: w.industry || "", buy_date: p.buy_date, buy_px: p.buy_px, price: w.price, chg: w.chg, shares: p.shares, value: v, pnl: v - p.cost, ret: v / p.cost - 1,
+          days: end.i - p.buy_i + 1, selling: selling.has(p.code), cause: "-", why: before ? since(before[1], idxNow) : "" });
+      });
+      b.closed.forEach((c) => { const a = Object.entries(idxAt).filter(([d]) => d < c.buy_date).pop(); out.closed.push({ ...c, from, name: name(c.code), industry: (byCode.get(c.code) || {}).industry || "", cause: "-", why: a ? since(a[1], idxAt[c.sell_date]) : "" }); });
+      Sim.sizes(b, x.rules[q], o).forEach((z) => out.pending_buys.push({ from, code: z.code, name: name(z.code), shares: z.shares, amt: z.amt, px: z.px, note: z.shares ? `约 ${z.shares} 股，${yuan(z.amt)}` : "钱不够买一手，会放弃" }));
+      b.sells.forEach((z) => out.pending_sells.push({ from, code: z.code, reason: z.reason }));
+      b.skipped.forEach((z) => out.skipped.push({ ...z, from, name: name(z.code) }));
+      const w = b.closed.filter((c) => c.pnl > 0).length;
+      out.parts.push({ name: from, equity: pe, ret: pe / b.capital - 1, cash: b.cash, n: b.pos.length, slots: x.rules[q].slots, n_closed: b.closed.length, win_rate: b.closed.length ? w / b.closed.length : null });
+      out.cash += b.cash; out.fees += b.fees; eq += pe;
+    });
+    out.positions.forEach((p) => { p.weight = p.value / eq; });
+    out.parts.forEach((p) => { p.weight = p.equity / eq; });
+    out.closed.sort((a, b) => (a.sell_date < b.sell_date ? 1 : -1));
+    out.skipped.sort((a, b) => (a.date < b.date ? 1 : -1));
+    const win = out.closed.filter((c) => c.pnl > 0), los = out.closed.filter((c) => c.pnl <= 0), avg = (l) => (l.length ? l.reduce((t, c) => t + c.ret, 0) / l.length : null), by = (f) => out.closed.reduce((t, c) => (!t || f(c, t) ? c : t), null);
+    out.nav = x.nav.map(([d, v]) => [d, v]).concat(live && D.date > x.end ? [[D.date, eq / cap]] : []);
+    out.idx = T.days.slice(i0).map((d) => [d.d, d.idx / idx0]);
+    let top = 0;
+    out.mdd = Math.min(0, ...out.nav.map(([, v]) => { top = Math.max(top, v); return v / top - 1; }));
+    return Object.assign(out, { equity: eq, ret: eq / cap - 1, idx_ret: idxNow / idx0 - 1, realized: out.closed.reduce((t, c) => t + c.pnl, 0), unrealized: out.positions.reduce((t, p) => t + p.pnl, 0), n_closed: out.closed.length, n_win: win.length, n_loss: los.length,
+      win_rate: out.closed.length ? win.length / out.closed.length : null, avg_win: avg(win), avg_loss: avg(los), best: by((a, b) => a.ret > b.ret), worst: by((a, b) => a.ret < b.ret) });
+  }
+  const mineSet = () => { const m = readLS(MK) || {}, h = getP(); return { cap: m.cap || (h && h.cap) || 20000, start: m.start || "" }; };
+  let mineBooks = [];
+
+  /** 金额变了：重算 7 种规则，再画推荐、历史表现和账户 */
+  async function drawMinePaper() {
+    const m = mineSet();
+    $("#pp-cap-in").value = m.cap;
+    let T;
+    try { T = await loadTape(); } catch (e) { $("#pp-mine-msg").textContent = "每日记录还没有生成，等下一次收盘更新后再看。"; mineBooks = []; return false; }
+    const ds = T.days.map((d) => d.d), start = ds.includes(m.start) ? m.start : ds[0], last = ds[ds.length - 1], o = mineOpt(m.cap);
+    $("#pp-start").innerHTML = ds.slice().reverse().map((d) => `<option value="${d}"${d === start ? " selected" : ""}>${d}${d === last ? "（最新，等于现在开始）" : d === ds[0] ? "（最早）" : ""}</option>`).join("");
+    mineBooks = ["MX", "JS", "DL", "AN", "A", "B", "C"].map((k) => mineBook(T, k, m.cap, start, o)).filter(Boolean);
+    const Q = D.paper.plan, no = [!o.boards.gem && "创业板（开通要日均资产 10 万）", !o.boards.star && "科创板（要 50 万）"].filter(Boolean);
+    $("#pp-mine-msg").innerHTML = `${no.length ? `这个金额默认不买${no.join("、")}；` : ""}三策略组合买 ${m.cap >= Q.switch_at ? 13 : 8} 只；佣金每笔最低 ${Q.min_fee} 元；一手超过每只的额度就换下一只。` + (m.cap < 10000 ? ' <span class="up">不到 1 万时手续费占比很高，看下面的历史表现。</span>' : "");
+    const pick = $("#pp-rec-pick"), was = pick.value;
+    pick.innerHTML = mineBooks.map((b) => `<option value="${b.key}">${esc(b.name)}</option>`).join("");
+    if (mineBooks.some((b) => b.key === was)) pick.value = was;
+    pick.onchange = drawRec;
+    drawRec();
+    drawTiers(m.cap);
+    return true;
+  }
+  /** 推荐买什么：这个金额的账户现在该卖、该买、该拿的 */
+  function drawRec() {
+    const b = mineBooks.find((x) => x.key === $("#pp-rec-pick").value) || mineBooks[0];
+    if (!b) return;
+    const rows = b.pending_sells.map((x) => { const p = b.positions.find((y) => y.code === x.code && y.from === x.from) || {}; return { ...p, ...x, act: "卖出", o: 0, amt: p.value, say: x.reason }; })
+      .concat(b.pending_buys.map((x) => ({ ...(byCode.get(x.code) || {}), ...x, act: x.shares ? "买入" : "买不起", o: 1, say: x.shares ? "下一个交易日开盘买，涨停就放弃" : x.note })))
+      .concat(b.positions.filter((p) => !p.selling).map((p) => ({ ...p, act: "继续拿", o: 2, amt: p.value, say: `${p.buy_date} 买入，${pct(p.ret, 1)}` })));
+    const buy = rows.filter((x) => x.act === "买入"), cost = buy.reduce((t, x) => t + x.amt, 0), weak = "ABC".includes(base(b.key)) && !D.market.ok, day = md(b.tape_end);
+    const dup = buy.filter((x, i) => buy.findIndex((y) => y.code === x.code) < i);
+    $("#pp-rec-s").innerHTML = `按 ${day}收盘的信号：` + (buy.length ? `要买 <b>${buy.length} 只，约 ${yuan(cost)}</b>，买完剩现金约 ${yuan(b.cash - cost + b.pending_sells.reduce((t, x) => t + ((b.positions.find((y) => y.code === x.code) || {}).value || 0), 0))}。` : weak ? "大盘弱势，这个规则现在不开仓。" : "现在没有要买的。") +
+      (dup.length ? ` ${dup.map((x) => esc(x.name)).join("、")}被两个策略同时选中，这里各买一份；“持仓”页只会让你买一份。` : "");
+    $("#pp-rec")._sort = null;
+    table($("#pp-rec"), [{ k: "act", t: "操作", left: true, f: (r) => `<span class="tag ${r.act === "买入" ? "up" : r.act === "卖出" ? "down" : ""}">${r.act}</span>` }, C.name,
+      { k: "shares", t: "股数" }, { k: "amt", t: "金额", f: (r) => money(r.amt) }, C.price, ...(b.source === "combo" ? [{ k: "from", t: "策略", left: true }] : []), C.code, C.ind, { k: "w", t: "占比", f: (r) => pct(r.amt / b.equity, 0, false), sv: (r) => r.amt }, { k: "say", t: "说明", left: true, f: (r) => esc(r.say || "") }], rows, { empty: weak ? "大盘弱势，不开仓" : "没有信号，空仓等待" });
+    const no = b.skipped.filter((x) => x.date === b.tape_end);
+    $("#pp-rec-no").hidden = !no.length;
+    $("#pp-rec-no").innerHTML = `<summary>信号里跳过的 ${no.length} 只</summary><ul class="plain">${no.map((x) => `<li>${esc(x.name)}（${esc(x.from)}）：${esc(x.why)}</li>`).join("")}</ul>`;
+  }
+  /** 这个金额的历史表现：在预先算好的几档之间估算 */
+  async function drawTiers(cap) {
+    if (!TI) { try { TI = await (await fetch("data/capital_tiers.json", { cache: "no-cache" })).json(); } catch (e) { TI = null; } }
+    $("#pp-tier-box").hidden = !TI;
+    if (!TI) return;
+    const cs = TI.caps, x = Math.min(Math.max(cap, cs[0]), cs[cs.length - 1]), i = Math.max(0, Math.min(cs.length - 2, cs.findIndex((c) => c >= x) - 1)), w = (Math.log(x) - Math.log(cs[i])) / (Math.log(cs[i + 1]) - Math.log(cs[i]));
+    const at = (k, j) => TI.rules[k][i][j] * (1 - w) + TI.rules[k][i + 1][j] * w, big = cs.length - 1;
+    $("#pp-tier-t").textContent = `${yuan(cap)}的历史表现`;
+    $("#pp-bt")._sort = null;
+    table($("#pp-bt"), [{ k: "name", t: "规则", left: true }, { k: "a", t: "年化", f: (r) => pct(r.a, 1), cls: (r) => updn(r.a) }, { k: "b", t: "最大回撤", f: (r) => pct(r.b, 0) },
+      { k: "f", t: "手续费占资产", tip: "平均每年", f: (r) => pct(r.f, 1, false) }, { k: "h", t: "平均仓位", f: (r) => pct(r.h, 0, false) }, { k: "c", t: "100 万时年化", f: (r) => pct(r.c, 1), cls: (r) => updn(r.c) }],
+    mineBooks.map((m) => { const k = base(m.key); return { name: m.name, a: at(k, 0), b: at(k, 1), f: at(k, 2), h: at(k, 3), c: TI.rules[k][big][0] }; }));
+  }
+  let TI = null;                  // capital_tiers.json
+
+  async function paperGroup(g) {
+    const P = D.paper, sm = g === "mine";
+    if (sm && !(await drawMinePaper())) { if (!$("#pp-pick").options.length) return paperGroup("big"); return; }
+    const books = sm ? mineBooks : P.books.filter((b) => (b.group || "big") === g);
     $$("#pp-group button").forEach((b) => {
       const on = b.dataset.g === g;
       b.classList.toggle("on", on);
       b.setAttribute("aria-selected", on);
       b.tabIndex = on ? 0 : -1;
     });
-    $("#pp-small-note").hidden = !sm;
+    $("#pp-mine").hidden = !sm;
+    $("#pp-causes-box").hidden = sm;
+    curBooks = books;
     $("#pp-sum")._sort = null;
-    const bt = (r, i) => ((S2.bt || {})[base(r.key)] || [])[i];
-    const twin = (r) => (P.books.find((b) => b.key === base(r.key)) || {}).ret;
+    const t0 = (P.books.find((b) => b.key === "MX") || {}).start, twin = (r) => (r.start === t0 ? (P.books.find((b) => b.key === base(r.key)) || {}).ret : null);       // 起始日不同就不比
     const topCause = (b) => { const e = Object.entries(b.loss_causes || {}).sort((a, c) => c[1] - a[1]); return e.length ? `${e[0][0]}（${e[0][1]} 笔）` : "-"; };
     table($("#pp-sum"), [
       { k: "name", t: "账户", left: true }, { k: "start", t: "开始" },
@@ -277,15 +389,8 @@
       { k: "win_rate", t: "胜率", f: (r) => pct(r.win_rate, 0, false) },
       { k: "avg_win", t: "平均盈利", f: (r) => pct(r.avg_win, 1), cls: (r) => updn(r.avg_win) },
       { k: "avg_loss", t: "平均亏损", f: (r) => pct(r.avg_loss, 1), cls: (r) => updn(r.avg_loss) },
-      { k: "cause", t: "最常见亏损原因", left: true, f: topCause },
+      ...(sm ? [] : [{ k: "cause", t: "最常见亏损原因", left: true, f: topCause }]),
     ], books);
-    if (sm) {
-      table($("#pp-bt"), [{ k: "name", t: "规则", left: true },
-        { k: "a", t: "2 万年化", f: (r) => pct(bt(r, 0), 1), cls: (r) => updn(bt(r, 0)), sv: (r) => bt(r, 0) },
-        { k: "c", t: "100 万年化", f: (r) => pct(bt(r, 2), 1), cls: (r) => updn(bt(r, 2)), sv: (r) => bt(r, 2) },
-        { k: "d", t: "相差（百分点）", f: (r) => num((bt(r, 0) - bt(r, 2)) * 100, 1), sv: (r) => bt(r, 0) - bt(r, 2) },
-        { k: "b", t: "2 万最大回撤", f: (r) => pct(bt(r, 1), 0), sv: (r) => bt(r, 1) }], books);
-    }
     const ch = mkChart($("#pp-chart"));
     const items = books.map((b) => {
       const sr = line(ch, css(PCOL[base(b.key)] || "--text-secondary"), PDOT[b.key] ? { lineStyle: 1 } : {});
@@ -304,8 +409,9 @@
     $("#pp-pick").onchange = () => paperBook($("#pp-pick").value);
     paperBook(books[0].key);
   }
+  let curBooks = [];
   function paperBook(key) {
-    const b = D.paper.books.find((x) => x.key === key);
+    const b = curBooks.find((x) => x.key === key);
     if (!b) return;
     const combo = b.source === "combo";
     const rule = combo ? `资金平分成 ${b.parts.length} 份，各按自己的规则买卖；每 12 个月重新平分一次` : b.source === "anchor" ? `跟随压舱石调仓（每 4 周），等权 ${b.slots} 只` : b.source === "anchor_small" ? "跟随压舱石小资金版每周调仓，等权 5 只" : b.source === "duli" ? `恐慌时才买，${b.slots} 只，持有 ${b.max_days} 个交易日` : `最多 ${b.slots} 只；收盘涨到 +${(b.take_profit * 100).toFixed(0)}% 或满 ${b.max_days} 个交易日卖出`;
@@ -316,7 +422,7 @@
     ["pos", "closed", "causes", "orders", "skip", "parts"].forEach((id) => { $("#pp-" + id)._sort = null; });
     $("#pp-rule").textContent = "规则：" + rule + "。";
     $("#pp-combo").hidden = !combo;
-    $("#pp-combo-bt").hidden = b.group === "small";
+    $("#pp-combo-bt").hidden = b.group !== "big";
     if (combo) table($("#pp-parts"), [{ k: "name", t: "策略", left: true }, { k: "equity", t: "资金", f: (r) => money(r.equity) },
       { k: "weight", t: "占比", f: (r) => pct(r.weight, 1, false) }, { k: "ret", t: "收益", f: (r) => pct(r.ret), cls: (r) => updn(r.ret) },
       { k: "cash", t: "其中现金", f: (r) => money(r.cash) }, { k: "n", t: "持仓", f: (r) => `${r.n}/${r.slots}` },
@@ -729,6 +835,8 @@
   const getP = () => { const s = readLS(PK); return s && s.v === 1 ? s : null; };
   const setP = (s) => localStorage.setItem(PK, JSON.stringify(s));
   const nameOf = (c) => (byCode.get(c) || {}).name || c;
+  /** 金额可以写 20000、20,000、2万、2w */
+  const parseCap = (x) => { const m = String(x).replace(/[,，\s元]/g, "").match(/^(\d+(?:\.\d+)?)(万|w)?$/i); return m ? Math.round(+m[1] * (m[2] ? 1e4 : 1)) : NaN; };
   const yuan = (x) => (isNum(x) ? `${Math.round(x).toLocaleString("zh-CN")} 元` : "-");
   const md = (d) => (d ? `${+d.slice(5, 7)} 月 ${+d.slice(8, 10)} 日` : "-");
   const bj = () => new Date(Date.now() + 8 * 36e5).toISOString();
@@ -888,9 +996,14 @@
       { k: "x", t: "", f: (r) => `<button type="button" class="ghost sm" data-a="del" data-code="${r.code}">删除</button>` }], rows, { sortKey: "mv" });
   }
 
-  function drawCompare(S, H, X) {
+  async function drawCompare(S, H, X) {
     const el = $("#hold-cmp");
-    const big = S && Plan.accounts(S, H, X).slots > 8, key = big ? "MX" : "S.MX", book = bookOf(key), c = S ? Plan.compare(S, H, X, book) : null;
+    let book = null;
+    if (S) {
+      try { const T = await loadTape(), o = { ...mineOpt(S.cap), boards: { gem: S.gem, star: S.star } }; book = mineBook(T, "MX", S.cap, S.start, o); } catch (e) { /* 取不到就用公开的纸上账户 */ }
+      if (!book) book = bookOf(Plan.accounts(S, H, X).slots > 8 ? "MX" : "S.MX");
+    }
+    const c = S ? Plan.compare(S, H, X, book) : null;
     if (!c || !c.rows.length) { el.innerHTML = `<p class="hint">${S ? `从 ${md(S.start)}以后开始对照，还没有可以比的单子。` : "填了本金以后才开始对照。"}</p>`; return; }
     const tot = c.did + c.miss, cls = { 照做: "down", 漏了: "up", 该卖没卖: "up", 规则外: "up" };
     const sum = [tot && `<b>照做 ${c.did} / ${tot} 笔（${Math.round(c.did / tot * 100)}%）</b>`, c.extra && `规则外 ${c.extra} 笔`, c.late && `该卖没卖 ${c.late} 笔`].filter(Boolean).join("，") || "新的单子等你记录";
@@ -929,6 +1042,23 @@
     if (k === "cap" && !hForm) hForm = { side: "cap" };
     if (hForm) hForm[k] = e.target.value;
   });
+  // ---- 纸上交易页：自己填金额
+  $("#pp-form").onsubmit = (e) => {
+    e.preventDefault();
+    const v = parseCap($("#pp-cap-in").value);
+    if (!(v >= 3000 && v <= 1e9)) { $("#pp-mine-msg").innerHTML = '<span class="up">请填 3000 以上的金额，比如 30000 或 3万。再少连一手都买不起几只。</span>'; return; }
+    localStorage.setItem(MK, JSON.stringify({ cap: v, start: $("#pp-start").value }));
+    paperGroup("mine");
+  };
+  $("#pp-start").onchange = () => $("#pp-form").requestSubmit();
+  $("#pp-to-hold").onclick = () => {
+    const cap = mineSet().cap, S = getP(), X = planData();
+    if (!X) return;
+    if (S && S.cap === cap) { switchTab("hold"); return; }
+    if (S && !confirm(`持仓页现在的本金是 ${yuan(S.cap)}，改成 ${yuan(cap)} 吗？已经记下的持仓不会丢。`)) return;
+    commit(() => { if (S) { Plan.setCap(S, cap); setP(S); } else setP(Plan.newState(cap, X.last.day)); }, `本金设为 ${yuan(cap)}。`);
+    switchTab("hold");
+  };
   $("#tab-hold").addEventListener("keydown", (e) => {
     if (e.key !== "Enter" || !e.target.dataset.f) return;
     e.preventDefault();
@@ -950,7 +1080,7 @@
     if (a === "no") { hForm = null; renderHold(); }
     else if (a === "cap") { hForm = { side: "cap", cap: String(S.cap) }; renderHold(); }
     else if (a === "cap-ok") {
-      const v = Number(String((hForm && hForm.cap) || "").replace(/[,，\s]/g, ""));
+      const v = parseCap((hForm && hForm.cap) || "");
       if (!(v >= 3000)) { hForm = { side: "cap", cap: (hForm && hForm.cap) || "", err: "请填 3000 以上的数字，再少连一手都买不起几只。" }; renderHold(); return; }
       commit(() => { if (S) { Plan.setCap(S, v); setP(S); } else setP(Plan.newState(v, X.last.day)); }, S ? `本金改成 ${yuan(v)}。` : `本金 ${yuan(v)}，已经开始。`);
     }

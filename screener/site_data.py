@@ -7,6 +7,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from . import tape
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "_site_data"
 
@@ -143,7 +145,7 @@ def write(*, now, mode, w, res, qi, fac_now, ind_map, names, mkt_series, mchg, f
                                                        "weekly_rsi_overbought": cfg["exit"]["weekly_rsi_overbought"],
                                                        "time_stop_days": cfg["exit"]["time_stop_days"],
                                                        "time_stop_atr": cfg["exit"]["time_stop_atr"]},
-        "cols": COLS, "rows": rows, "turns": turns, "anchor": anchor, "jingshui": jingshui, "duli": duli, "paper": paper,
+        "cols": COLS, "rows": rows, "turns": turns, "anchor": anchor, "jingshui": jingshui, "duli": duli, "paper": paper, "tape": tape.months(),
         "abc": {k: {**{x: v[x] for x in ("market_ok", "n_form", "n_cand")}, "rows": [
             {"code": r["code"], "rank": r["rank"], "vol": _r(r["vol"], 5), "turnover": _r(r["turnover"], 5), "pb": _r(r["pb"], 2),
              "float_mv": _r(r["float_mv"] / 1e8, 1)} for r in v["rows"]]} for k, v in (abc or {}).items()},

@@ -313,7 +313,9 @@ def plan_cfg(cfg: dict) -> dict:
     """网页"持仓"页要用的参数：本金分配在 paper.plan，卖法和成本直接取现行规则，避免两边不一致。"""
     P = cfg["paper"]
     bc = cfg["backtest"]
-    return {**P["plan"], "take_profit": P["books"]["JS"]["take_profit"], "js_days": P["books"]["JS"]["max_days"], "dl_days": P["books"]["DL"]["max_days"],
+    rules = {k: {"name": b["name"], "slots": b.get("slots") or cfg["anchor"]["hold"], "take_profit": b.get("take_profit"), "max_days": b.get("max_days"), "round": bool(b.get("round"))}
+             for k, b in P["books"].items()}
+    return {**P["plan"], "rules": rules, "keep_rank": cfg["anchor"]["keep_rank"], "rebalance_months": P["combos"]["MX"].get("rebalance_months") or 12, "take_profit": P["books"]["JS"]["take_profit"], "js_days": P["books"]["JS"]["max_days"], "dl_days": P["books"]["DL"]["max_days"],
             "commission": bc["commission"], "stamp_tax": bc["stamp_tax"], "slippage": bc["slippage"]}
 
 
@@ -582,4 +584,4 @@ def summary(state: dict, qi: pd.DataFrame, fac: pd.Series, cfg: dict, ctx: dict,
             books.insert(0, _combo_out(ck, x, parts[ck], idx, today))
     sm = cfg["paper"].get("small") or {}
     return clean({"books": books, "last": state.get("last"), "plan": plan_cfg(cfg), "settled": state.get("settled"), "decided": state.get("decided"),
-                  "capital": cfg["paper"]["capital"], "small": {k: sm.get(k) for k in ("capital", "min_fee", "bt")}})
+                  "capital": cfg["paper"]["capital"], "small": {k: sm.get(k) for k in ("capital", "min_fee")}})

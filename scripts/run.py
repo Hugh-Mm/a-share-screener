@@ -23,7 +23,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from screener import abc_rules, anchor, duli, fundpanel, jingshui, paper, site_data, sources, store, strategy  # noqa: E402
+from screener import abc_rules, anchor, duli, fundpanel, jingshui, paper, site_data, sources, store, strategy, tape  # noqa: E402
 
 REPORTS = ROOT / "reports"
 
@@ -515,6 +515,7 @@ def main() -> int:
             paper.settle(st, day, qi, fac_now, cfg, ctx)
             lists = {"jingshui": js_buy, "duli": dl_buy, **{k: [r["代码"] for r in rows] for k, (rows, _) in strat_rows.items()}}
             paper.remember(st, day, lists, anchor_lists)
+            tape.append(day, lists, anchor_lists, qi, fac_now, names, w["close"].index, float(idx_close.iloc[-1]))
             paper.decide(st, day, lists, anchor_lists, qi, fac_now, cfg, ctx)
             paper.save(st)
         if st.get("books"):
