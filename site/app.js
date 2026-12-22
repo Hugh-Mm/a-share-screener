@@ -231,7 +231,7 @@
   // ---------------------------------------------------------------- 纸上交易
   let paperDone = false;
   const money = (x) => (isNum(x) ? Math.round(x).toLocaleString("zh-CN") : "-");
-  const PCOL = { JS: "--series-1", AN: "--series-2", A: "--series-3", B: "--series-4", C: "--series-5", AS: "--series-6", DL: "--series-7", };   // 颜色跟着账户走
+  const PCOL = { JS: "--series-1", AN: "--series-2", A: "--series-3", B: "--series-4", C: "--series-5", MX: "--series-6", DL: "--series-7" };   // 颜色跟着账户走
   const PDOT = {};                 // 需要点线的账户
   function renderPaper() {
     if (paperDone) return;
@@ -239,7 +239,7 @@
     const P = D.paper;
     if (!P || !P.books || !P.books.length) { $("#pp-sum").innerHTML = '<tr><td class="empty">还没有纸上交易数据。</td></tr>'; return; }
     $("#pp-cap").textContent = money(P.capital);
-    const ord = ["JS", "DL", "AN"];                 // 主策略排前面
+    const ord = ["MX", "JS", "DL", "AN"];           // 组合和主策略排前面
     P.books.sort((x, y) => (ord.indexOf(x.key) + 1 || 9) - (ord.indexOf(y.key) + 1 || 9));
     const topCause = (b) => { const e = Object.entries(b.loss_causes || {}).sort((a, c) => c[1] - a[1]); return e.length ? `${e[0][0]}（${e[0][1]} 笔）` : "-"; };
     table($("#pp-sum"), [
@@ -279,15 +279,22 @@
   function paperBook(key) {
     const b = D.paper.books.find((x) => x.key === key);
     if (!b) return;
-    const rule = b.source === "anchor" ? `跟随压舱石调仓（每 4 周），等权 ${b.slots} 只` : b.source === "anchor_small" ? "跟随压舱石小资金版每周调仓，等权 5 只" : b.source === "duli" ? `恐慌时才买，${b.slots} 只，持有 ${b.max_days} 个交易日` : `最多 ${b.slots} 只；收盘涨到 +${(b.take_profit * 100).toFixed(0)}% 或满 ${b.max_days} 个交易日卖出`;
+    const combo = b.source === "combo";
+    const rule = combo ? `资金平分成 ${b.parts.length} 份，各按自己的规则买卖；每 12 个月重新平分一次` : b.source === "anchor" ? `跟随压舱石调仓（每 4 周），等权 ${b.slots} 只` : b.source === "anchor_small" ? "跟随压舱石小资金版每周调仓，等权 5 只" : b.source === "duli" ? `恐慌时才买，${b.slots} 只，持有 ${b.max_days} 个交易日` : `最多 ${b.slots} 只；收盘涨到 +${(b.take_profit * 100).toFixed(0)}% 或满 ${b.max_days} 个交易日卖出`;
     $("#pp-tiles").innerHTML = [["总资产", money(b.equity)], ["总收益", pct(b.ret)], ["现金", money(b.cash)],
       ["已实现 / 浮动盈亏", `${money(b.realized)} / ${money(b.unrealized)}`],
       ["最好一笔", b.best ? `${esc(b.best.name)} ${pct(b.best.ret, 1)}` : "-"], ["最差一笔", b.worst ? `${esc(b.worst.name)} ${pct(b.worst.ret, 1)}` : "-"],
-      ["规则", rule]]
-      .map(([l, v]) => `<div class="tile"><div class="v" style="font-size:18px">${v}</div><div class="l">${l}</div></div>`).join("");
-    ["pos", "closed", "causes", "orders", "skip"].forEach((id) => { $("#pp-" + id)._sort = null; });
+    ].map(([l, v]) => `<div class="tile"><div class="v" style="font-size:18px">${v}</div><div class="l">${l}</div></div>`).join("");
+    ["pos", "closed", "causes", "orders", "skip", "parts"].forEach((id) => { $("#pp-" + id)._sort = null; });
+    $("#pp-rule").textContent = "规则：" + rule + "。";
+    $("#pp-combo").hidden = !combo;
+    if (combo) table($("#pp-parts"), [{ k: "name", t: "策略", left: true }, { k: "equity", t: "资金", f: (r) => money(r.equity) },
+      { k: "weight", t: "占比", f: (r) => pct(r.weight, 1, false) }, { k: "ret", t: "收益", f: (r) => pct(r.ret), cls: (r) => updn(r.ret) },
+      { k: "cash", t: "其中现金", f: (r) => money(r.cash) }, { k: "n", t: "持仓", f: (r) => `${r.n}/${r.slots}` },
+      { k: "n_closed", t: "已平仓" }, { k: "win_rate", t: "胜率", f: (r) => pct(r.win_rate, 0, false) }], b.parts);
+    const from = combo ? [{ k: "from", t: "策略", left: true }] : [];
     const why = { k: "why", t: "盈亏原因", left: true, f: (r) => (r.cause && r.cause !== "-" ? `<b>${esc(r.cause)}</b>：` : "") + esc(r.why || "") };
-    table($("#pp-pos"), [C.code, C.name, C.ind, { k: "buy_date", t: "买入日" }, { k: "buy_px", t: "买入价", f: (r) => num(r.buy_px) },
+    table($("#pp-pos"), [...from, C.code, C.name, C.ind, { k: "buy_date", t: "买入日" }, { k: "buy_px", t: "买入价", f: (r) => num(r.buy_px) },
       C.price, C.chg, { k: "shares", t: "股数" }, { k: "value", t: "市值", f: (r) => money(r.value) },
       { k: "weight", t: "仓位", f: (r) => pct(r.weight, 0, false) },
       { k: "pnl", t: "浮动盈亏", f: (r) => money(r.pnl), cls: (r) => updn(r.pnl) },
@@ -295,7 +302,7 @@
       { k: "days", t: "持有天数" },
       { k: "selling", t: "", f: (r) => (r.selling ? '<span class="warn">明天开盘卖出</span>' : ""), sv: (r) => +r.selling }, why],
       b.positions, { sortKey: "ret", empty: "空仓" });
-    table($("#pp-closed"), [{ k: "sell_date", t: "卖出日", left: true }, C.code, C.name, C.ind,
+    table($("#pp-closed"), [{ k: "sell_date", t: "卖出日", left: true }, ...from, C.code, C.name, C.ind,
       { k: "buy_date", t: "买入日" }, { k: "buy_px", t: "买入价", f: (r) => num(r.buy_px) }, { k: "sell_px", t: "卖出价", f: (r) => num(r.sell_px) },
       { k: "days", t: "持有天数" }, { k: "pnl", t: "盈亏(元)", f: (r) => money(r.pnl), cls: (r) => updn(r.pnl) },
       { k: "ret", t: "收益率", f: (r) => pct(r.ret, 1), cls: (r) => updn(r.ret) },
@@ -303,11 +310,11 @@
       b.closed, { sortKey: "sell_date", empty: "还没有平仓的交易" });
     const cs = Object.entries(b.loss_causes || {}).map(([k, n]) => ({ k, n }));
     table($("#pp-causes"), [{ k: "k", t: "原因", left: true }, { k: "n", t: "笔数" }], cs, { sortKey: "n", empty: "还没有亏损的交易" });
-    const od = b.pending_sells.map((o) => ({ code: o.code, act: "卖出", name: (b.positions.find((p) => p.code === o.code) || {}).name, why: o.reason }))
-      .concat(b.pending_buys.map((o) => ({ code: o.code, act: "买入", name: o.name, why: o.note })));
-    table($("#pp-orders"), [{ k: "act", t: "操作", cls: (r) => (r.act === "买入" ? "up" : "down") }, C.code, C.name,
+    const od = b.pending_sells.map((o) => ({ from: o.from, code: o.code, act: "卖出", name: (b.positions.find((p) => p.code === o.code) || {}).name, why: o.reason }))
+      .concat(b.pending_buys.map((o) => ({ from: o.from, code: o.code, act: "买入", name: o.name, why: o.note })));
+    table($("#pp-orders"), [{ k: "act", t: "操作", cls: (r) => (r.act === "买入" ? "up" : "down") }, ...from, C.code, C.name,
       { k: "why", t: "原因", left: true, f: (r) => esc(r.why || "") }], od, { empty: "无" });
-    table($("#pp-skip"), [{ k: "date", t: "日期", left: true }, { k: "what", t: "操作" }, C.code, C.name,
+    table($("#pp-skip"), [{ k: "date", t: "日期", left: true }, { k: "what", t: "操作" }, ...from, C.code, C.name,
       { k: "why", t: "原因", left: true, f: (r) => esc(r.why) }], b.skipped, { empty: "无" });
   }
 

@@ -23,7 +23,7 @@ from screener import abc_rules, anchor, duli, fundpanel, jingshui, paper, source
 def main() -> int:
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
     st = paper.load()
-    missing = [k for k in cfg["paper"]["books"] if k not in st.get("books", {})]
+    missing = [k for k in paper.books_cfg(cfg) if k not in st.get("books", {})]
     if not missing:
         print("所有账户都已经建好，跳过。")
         return 0

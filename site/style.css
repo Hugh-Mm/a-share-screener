@@ -142,9 +142,9 @@ button.ghost { background: var(--surface-1); color: var(--text-primary); border-
 .bar { position: absolute; top: 1px; height: 12px; border-radius: 0 4px 4px 0; }
 .bar.neg { border-radius: 4px 0 0 4px; }
 .bar-row .val { text-align: right; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
 @media (max-width: 800px) {
-  .grid2 { grid-template-columns: 1fr; }
+  .grid2 { grid-template-columns: minmax(0, 1fr); }
   main { padding: 8px 12px 40px; }
   .top { padding: 12px 12px 6px; }
   .badges { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }

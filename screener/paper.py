@@ -8,7 +8,9 @@
 静水回踩 / A / B / C：最多 slots 只，每只 = 总资产 ÷ slots；收盘涨幅 ≥ take_profit 或持有满 max_days 个交易日卖出；不设止损
 独立思考（round: true）：恐慌日才买，一轮全部卖完才开下一轮；持有满 max_days 个交易日卖出，不止盈；
   单子里前 slots 只是正选，后面的是替补（正选开盘买不进时按顺序补上）
-压舱石：跟随压舱石的持仓名单，调仓时卖出被剔除的、买入新进的，每只 = 总资产 ÷ 20
+压舱石：跟随压舱石的持仓名单，调仓时卖出被剔除的、买入新进的，等权
+组合账户（config 的 paper.combos）：起始资金平分成几份，每份是一个子账户（键名如 MX.JS），各自按对应策略的规则下单，合起来算净值；
+  每 rebalance_months 个月拉平一次：只在子账户之间转现金，不为此卖股票，转不够的等有现金了再转（最多等 90 天）
 
 盈亏原因：把每笔收益拆成"大盘（沪深300）+ 行业相对大盘 + 个股相对行业"三段，取影响最大的一段；
 另外标出持有期间的业绩预告（偏负面）和单日大跌。
@@ -77,14 +79,65 @@ def _ok(x) -> bool:
     return isinstance(x, (int, float)) and math.isfinite(x)
 
 
+def books_cfg(cfg: dict) -> dict:
+    """全部账户的规则：单策略账户 + 组合的子账户（带 combo 字段）。"""
+    P = cfg["paper"]
+    out = dict(P["books"])
+    for ck, c in (P.get("combos") or {}).items():
+        for p in c["parts"]:
+            out[f"{ck}.{p}"] = {**P["books"][p], "combo": ck, "part": p, "capital": P["capital"] / len(c["parts"])}
+    return out
+
+
 def ensure_books(state: dict, cfg: dict, day: str, idx_close: float) -> None:
     P = cfg["paper"]
-    for k, b in P["books"].items():
+    for k, b in books_cfg(cfg).items():
         if k not in state["books"]:
-            state["books"][k] = {"name": b["name"], "start": day, "idx_start": idx_close, "cash": float(P["capital"]),
-                                 "capital": float(P["capital"]), "positions": [], "pending_buys": [],
+            cap = float(b.get("capital") or P["capital"])
+            state["books"][k] = {"name": b["name"], "start": day, "idx_start": idx_close, "cash": cap,
+                                 "capital": cap, "positions": [], "pending_buys": [],
                                  "pending_sells": [], "closed": [], "skipped": [], "nav": [[day, 1.0, 0.0]]}
         state["books"][k]["name"] = b["name"]
+    for ck, c in (P.get("combos") or {}).items():
+        x = state.setdefault("combos", {}).setdefault(ck, {"start": day, "idx_start": idx_close, "capital": float(P["capital"]),
+                                                            "rebalanced": day, "transfers": [], "nav": [[day, 1.0, 0.0]]})
+        x["name"] = c["name"]
+
+
+def _combo_books(state: dict, cfg: dict, ck: str) -> dict:
+    return {p: state["books"][f"{ck}.{p}"] for p in cfg["paper"]["combos"][ck]["parts"]}
+
+
+def _settle_combos(state: dict, day: str, qi: pd.DataFrame, fac: pd.Series, cfg: dict) -> None:
+    """记组合净值；到期时在子账户之间转现金拉平。"""
+    for ck, x in (state.get("combos") or {}).items():
+        if ck not in (cfg["paper"].get("combos") or {}):
+            continue
+        books = _combo_books(state, cfg, ck)
+        eq = {p: _equity(b, qi, fac) for p, b in books.items()}
+        total = sum(eq.values())
+        row = [day, total / x["capital"], 1 - sum(b["cash"] for b in books.values()) / total if total > 0 else 0.0]
+        if x["nav"] and x["nav"][-1][0] == day:
+            x["nav"][-1] = row
+        else:
+            x["nav"].append(row)
+        due = pd.Timestamp(x["rebalanced"]) + pd.DateOffset(months=cfg["paper"]["combos"][ck].get("rebalance_months") or 12)
+        if pd.Timestamp(day) < due:
+            continue
+        gap = {p: e - total / len(eq) for p, e in eq.items()}
+        if max(abs(g) for g in gap.values()) > 0.02 * total:
+            give = {p: min(g, books[p]["cash"]) for p, g in gap.items() if g > 0}
+            need = {p: -g for p, g in gap.items() if g < 0}
+            amt = min(sum(give.values()), sum(need.values()))
+            if amt > 0.001 * total:
+                move = {**{p: -amt * g / sum(give.values()) for p, g in give.items()}, **{p: amt * g / sum(need.values()) for p, g in need.items()}}
+                for p, m in move.items():               # 转账不算盈亏：资金和起始资金同比例变，子账户净值不变
+                    books[p]["cash"] += m
+                    books[p]["capital"] *= (eq[p] + m) / eq[p]
+                    gap[p] += m
+                x["transfers"].append({"date": day, **{p: round(m, 2) for p, m in move.items()}})
+        if max(abs(g) for g in gap.values()) <= 0.02 * total or pd.Timestamp(day) >= due + pd.Timedelta(days=90):
+            x["rebalanced"] = day
 
 
 # ------------------------------------------------------------------ 估值
@@ -112,8 +165,9 @@ def settle(state: dict, day: str, qi: pd.DataFrame, fac: pd.Series, cfg: dict, c
         return
     bc = cfg["backtest"]
     slip, comm, stamp = bc["slippage"], bc["commission"], bc["stamp_tax"]
+    rules = books_cfg(cfg)
     for key, book in state["books"].items():
-        bcfg = cfg["paper"]["books"].get(key, {})
+        bcfg = rules.get(key, {})
         slots = bcfg.get("slots") or cfg["anchor"]["hold"]
         prev_eq = book["nav"][-1][1] * book["capital"] if book["nav"] else book["cash"]
         # 1) 卖出
@@ -191,6 +245,7 @@ def settle(state: dict, day: str, qi: pd.DataFrame, fac: pd.Series, cfg: dict, c
         else:
             book["nav"].append([day, eq / book["capital"], invested])
         book["skipped"] = book["skipped"][-200:]
+    _settle_combos(state, day, qi, fac, cfg)
     state["settled"] = day
 
 
@@ -205,8 +260,9 @@ def decide(state: dict, day: str, lists: dict, anchor_lists: dict, qi: pd.DataFr
         return
     names, ind_map = ctx["names"], ctx["ind_map"]
     trade_days = ctx["trade_days"]
+    rules = books_cfg(cfg)
     for key, book in state["books"].items():
-        b = cfg["paper"]["books"].get(key)
+        b = rules.get(key)
         if not b or (only is not None and key not in only):
             continue
         held = {p["code"]: p for p in book["positions"]}
@@ -365,11 +421,55 @@ def _close_trade(pos: dict, day: str, sell_open: float, proceeds: float, order: 
 
 # ------------------------------------------------------------------ 网页用的汇总
 
+def _idx_line(idx, nav, start):
+    return [[d, float(idx.get(pd.Timestamp(d), np.nan)) / start] for d, *_ in nav if pd.Timestamp(d) in idx.index] if start else []
+
+
+def _closed_stats(closed: list) -> dict:
+    rets = np.array([x["ret"] for x in closed]) if closed else np.array([])
+    wins, losses = rets[rets > 0], rets[rets <= 0]
+    causes, exits = {}, {}
+    for x in closed:
+        if x["ret"] <= 0:
+            causes[x["cause"]] = causes.get(x["cause"], 0) + 1
+        exits[x["exit"] or "-"] = exits.get(x["exit"] or "-", 0) + 1
+    return {"realized": round(float(sum(x["pnl"] for x in closed)), 2), "n_closed": len(closed), "n_win": int(len(wins)), "n_loss": int(len(losses)),
+            "win_rate": float(len(wins) / len(rets)) if len(rets) else None,
+            "avg_win": float(wins.mean()) if len(wins) else None, "avg_loss": float(losses.mean()) if len(losses) else None,
+            "best": max(closed, key=lambda x: x["ret"]) if closed else None, "worst": min(closed, key=lambda x: x["ret"]) if closed else None,
+            "loss_causes": causes, "exits": exits, "closed": list(reversed(closed[-300:]))}
+
+
+def _combo_out(ck: str, x: dict, subs: list, idx: pd.Series, today: str) -> dict:
+    """组合账户：把子账户合起来，格式和单策略账户一样，另加 parts（每份的情况）。每行带 from = 来自哪个策略。"""
+    eq = sum(e for *_, e in subs)
+    subs = [(o, b) for o, b, _ in subs]
+    tag = lambda rows, o: [{**r, "from": o["name"]} for r in rows]  # noqa: E731
+    join = lambda k: [r for o, _ in subs for r in tag(o[k], o)]  # noqa: E731
+    closed = sorted((r for o, b in subs for r in tag(b["closed"], o)), key=lambda r: r["sell_date"])
+    pos = join("positions")
+    for p in pos:
+        p["weight"] = p["value"] / eq if eq > 0 else None
+    nav = x["nav"]
+    v = np.array([r[1] for r in nav] + [eq / x["capital"]])
+    return {"key": ck, "name": x["name"], "source": "combo", "slots": sum(o["slots"] for o, _ in subs), "start": x["start"], "capital": x["capital"],
+            "equity": round(eq, 2), "cash": round(sum(o["cash"] for o, _ in subs), 2), "ret": eq / x["capital"] - 1,
+            "idx_ret": float(idx.iloc[-1]) / x["idx_start"] - 1 if len(idx) and x.get("idx_start") else None,
+            "mdd": float((v / np.maximum.accumulate(v) - 1).min()), "unrealized": round(sum(o["unrealized"] for o, _ in subs), 2),
+            **_closed_stats(closed), "positions": pos, "pending_buys": join("pending_buys"), "pending_sells": join("pending_sells"),
+            "skipped": sorted(join("skipped"), key=lambda r: r["date"], reverse=True)[:50],
+            "nav": nav + ([[today, eq / x["capital"], None]] if nav and nav[-1][0] != today else []), "idx": _idx_line(idx, nav, x.get("idx_start")),
+            "rebalanced": x["rebalanced"], "transfers": x["transfers"],
+            "parts": [{"name": o["name"], "equity": o["equity"], "weight": o["equity"] / eq if eq > 0 else None, "ret": o["ret"], "cash": o["cash"],
+                       "n": len(o["positions"]), "slots": o["slots"], "n_closed": o["n_closed"], "win_rate": o["win_rate"]} for o, _ in subs]}
+
+
 def summary(state: dict, qi: pd.DataFrame, fac: pd.Series, cfg: dict, ctx: dict, today: str) -> dict:
-    books = []
+    books, parts = [], {}
     idx = ctx["idx"]
+    rules = books_cfg(cfg)
     for key, book in state["books"].items():
-        b = cfg["paper"]["books"].get(key, {})
+        b = rules.get(key, {})
         nav = book["nav"]
         eq_now = _equity(book, qi, fac)
         cap = book["capital"]
@@ -395,35 +495,23 @@ def summary(state: dict, qi: pd.DataFrame, fac: pd.Series, cfg: dict, ctx: dict,
                              "weight": val / eq_now if eq_now > 0 else None, "pnl": round(pnl, 0), "ret": r,
                              "days": days, "cause": cat, "why": text,
                              "selling": any(o["code"] == c for o in book["pending_sells"])})
-        closed = book["closed"]
-        rets = np.array([x["ret"] for x in closed]) if closed else np.array([])
-        wins, losses = rets[rets > 0], rets[rets <= 0]
-        real = float(sum(x["pnl"] for x in closed))
-        causes = {}
-        for x in closed:
-            if x["ret"] <= 0:
-                causes[x["cause"]] = causes.get(x["cause"], 0) + 1
-        exits = {}
-        for x in closed:
-            exits[x["exit"] or "-"] = exits.get(x["exit"] or "-", 0) + 1
-        books.append({
+        out = {
             "key": key, "name": book["name"], "source": b.get("source"), "slots": b.get("slots") or cfg["anchor"]["hold"],
             "take_profit": b.get("take_profit"), "max_days": b.get("max_days"),
             "start": book["start"], "capital": cap, "equity": round(eq_now, 2), "cash": round(book["cash"], 2),
             "ret": eq_now / cap - 1, "idx_ret": idx_now / book["idx_start"] - 1 if book.get("idx_start") else None,
-            "mdd": mdd, "realized": round(real, 2), "unrealized": round(unreal, 2), "n_closed": len(closed),
-            "n_win": int(len(wins)), "n_loss": int(len(losses)),
-            "win_rate": float(len(wins) / len(rets)) if len(rets) else None,
-            "avg_win": float(wins.mean()) if len(wins) else None, "avg_loss": float(losses.mean()) if len(losses) else None,
-            "best": max(closed, key=lambda x: x["ret"]) if closed else None,
-            "worst": min(closed, key=lambda x: x["ret"]) if closed else None,
-            "loss_causes": causes, "exits": exits, "positions": pos_rows,
-            "closed": list(reversed(closed[-300:])),
+            "mdd": mdd, "unrealized": round(unreal, 2), **_closed_stats(book["closed"]), "positions": pos_rows,
             "pending_buys": book["pending_buys"], "pending_sells": book["pending_sells"],
             "skipped": list(reversed(book["skipped"][-50:])),
             "nav": nav + ([[today, eq_now / cap, None]] if nav and nav[-1][0] != today else []),
-            "idx": [[d, float(idx.get(pd.Timestamp(d), np.nan)) / book["idx_start"]]
-                    for d, *_ in nav if pd.Timestamp(d) in idx.index] if book.get("idx_start") else [],
-        })
+            "idx": _idx_line(idx, nav, book.get("idx_start")),
+        }
+        if b.get("combo"):
+            parts.setdefault(b["combo"], []).append((out, book, eq_now))
+        else:
+            books.append(out)
+    for ck, x in (state.get("combos") or {}).items():
+        if ck in parts:
+            books.insert(0, _combo_out(ck, x, parts[ck], idx, today))
     return clean({"books": books, "settled": state.get("settled"), "decided": state.get("decided"),
                   "capital": cfg["paper"]["capital"]})

@@ -166,6 +166,8 @@ paper:
     A:  {name: A 低波回调, source: A, slots: 5, take_profit: 0.20, max_days: 60}    # A/B/C 用和静水回踩相同的买卖规则做对照
     B:  {name: B 调整转阳, source: B, slots: 5, take_profit: 0.20, max_days: 60}
     C:  {name: C 横盘放量, source: C, slots: 5, take_profit: 0.20, max_days: 60}
+  combos:                    # 组合账户：资金按份数平分，每份各自按对应账户的规则真实下单（2026-12-23 加，回测见 reports/review_20261223.md）
+    MX: {name: 三策略组合, parts: [JS, DL, AN], rebalance_months: 12}    # 每 12 个月把三份资金重新拉平一次
 
 # 龙头池（选股池，买点另议）。每天按收盘（盘中按实时价）计算
 leaders:
