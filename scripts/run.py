@@ -536,11 +536,13 @@ def main() -> int:
         lines += ["**提示**", ""] + (alerts or ["- 无"]) + [""]
     else:
         lines += ["还没有填写持仓，编辑 `holdings.yaml` 后自动出现。", ""]
-    lines += [f"## 买入信号（{len(buy_rows)} 只）", "",
+    lines += ["## 测试区（原规则、A/B/C）", "",
+              "> 原规则和标准 A、B、C 回测扣成本后都亏钱，不作为买入提示，只观察（reports/optimize_A.md、optimize_B.md、optimize_C.md）。", "",
+              f"### 原规则：买入信号（{len(buy_rows)} 只）", "",
               "条件：周线向上 + 近5日RSI<30或底背离 + 今天MACD金叉 + 放量。按总分排序。", "",
               md_table(buy_rows),
               f"融资余额对比：{mlabel}", "",
-              f"## 观察名单（等待金叉，前 {len(watch_rows)} 只）", "", md_table(watch_rows)]
+              f"### 原规则：观察名单（等待金叉，前 {len(watch_rows)} 只）", "", md_table(watch_rows)]
     btj = {}
     try:
         import json as _json
@@ -552,7 +554,7 @@ def main() -> int:
         b = btj.get(k, {}).get("summary", {}).get("B")
         warn = (f"回测（2017 至今，只在大盘强势时开仓、最多持有 10 只）：总收益 {fmt(b['总收益'], 1, True)}，"
                 f"最大回撤 {fmt(b['最大回撤'], 1, True)}。" if b else "")
-        lines += [f"## 标准 {k} {sx['name']}：买入信号 {len(rows)} 只，观察 {len(wl)} 只", "",
+        lines += [f"### 标准 {k} {sx['name']}（测试）：信号 {len(rows)} 只，观察 {len(wl)} 只", "",
                   warn + "名单只是规则筛出的候选，不是投资建议。", "", md_table(rows[:30])]
     if anchor_out:
         ar = [{"代码": h["code"], "名称": h["name"], "行业": h["industry"], "现价": fmt(h["price"]),

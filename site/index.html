@@ -18,22 +18,28 @@
   </header>
 
   <nav class="tabs" role="tablist">
-    <button role="tab" data-tab="signals" class="on">选股信号</button>
-    <button role="tab" data-tab="js">净水回踩</button>
+    <button role="tab" data-tab="js" class="on">净水回踩</button>
     <button role="tab" data-tab="anchor">压舱石</button>
     <button role="tab" data-tab="paper">纸上交易</button>
     <button role="tab" data-tab="turn">扭亏股</button>
     <button role="tab" data-tab="all">全市场</button>
     <button role="tab" data-tab="hold">持仓</button>
     <button role="tab" data-tab="market">大盘与行业</button>
+    <button role="tab" data-tab="signals">测试区</button>
     <button role="tab" data-tab="bt">回测</button>
   </nav>
 
   <main>
-    <!-- 选股信号 -->
-    <section id="tab-signals" class="tab on">
+    <div class="note" id="intraday-note" hidden>盘中数据：今天的K线还没走完，信号到收盘可能变化。</div>
+    <!-- 测试区（原规则、A/B/C：回测都亏钱，只观察） -->
+    <section id="tab-signals" class="tab">
+      <div class="note"><b>测试区</b>：原规则和标准 A、B、C 在 2017–2026 的回测里扣成本后都亏钱（优化卖法、加排雷后最好也只有年化 +1%~+7%），
+        <b>不作为买入提示</b>，名单只用于观察和纸上交易对照。详见
+        <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/optimize_A.md">A</a> /
+        <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/optimize_B.md">B</a> /
+        <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/optimize_C.md">C 优化</a>、
+        <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/landmine.md">排雷测试</a>。</div>
       <div class="tiles" id="tiles"></div>
-      <div class="note" id="intraday-note" hidden>盘中数据：今天的K线还没走完，信号到收盘可能变化。</div>
       <div class="note" id="bt-warn"></div>
       <div id="strats"></div>
       <h2>原规则（对照）：买入信号</h2>
@@ -46,7 +52,7 @@
     </section>
 
     <!-- 净水回踩 -->
-    <section id="tab-js" class="tab">
+    <section id="tab-js" class="tab on">
       <h2>净水回踩</h2>
       <p class="hint">先选"静"的股票：在基础过滤后的股票里，按 <b>20 日波动率低、20 日换手率低、PB 低</b> 三项综合排名，取<b>前 10%</b> 作为因子池。
         再等买点（完整版新版 A，8 条全部满足）：周线向上；近 5 日最低价碰到 10 日线；近 5 日 RSI 最低值在 35~55；回调缩量（前 5 日均量 &lt; 前 20 日均量 × 0.8）；
@@ -131,8 +137,8 @@
     <section id="tab-all" class="tab">
       <div class="filters">
         <input id="f-q" type="search" placeholder="代码或名称">
-        <select id="f-sig"><option value="">全部信号</option><option value="O">原规则信号</option>
-          <option value="A">A 趋势回调</option><option value="B">B 超跌反弹</option><option value="C">C 放量突破</option></select>
+        <select id="f-sig"><option value="">全部信号</option><option value="O">原规则信号（测试）</option>
+          <option value="A">A 趋势回调（测试）</option><option value="B">B 超跌反弹（测试）</option><option value="C">C 放量突破（测试）</option></select>
         <select id="f-ind"><option value="">全部行业</option></select>
         <label><input type="checkbox" id="f-filt" checked> 通过基础过滤</label>
         <label><input type="checkbox" id="f-trend"> 周线向上</label>
