@@ -56,7 +56,7 @@ def prep():
     fac = store.read_meta("factors").set_index("code")["factor"].reindex(codes).values
     qfq = c / fac
     sh = store.read_meta("shares").set_index("code").reindex(codes)
-    fmv, tmv = qfq.ffill() * sh.float_shares.values, qfq.ffill() * sh.total_shares.values
+    fmv, tmv = fundpanel.float_mv(qfq.ffill()), qfq.ffill() * sh.total_shares.values
     val = v * 100 * qfq
     amt = val.rolling(20, min_periods=10).mean()
     turn = val / fmv

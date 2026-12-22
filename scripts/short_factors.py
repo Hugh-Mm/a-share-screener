@@ -53,7 +53,7 @@ def prep():
     F, pc = c.ffill(), ind.prev_valid(c)
     r = c / pc - 1
     qfq = c / fac
-    fmv, tmv = qfq.ffill() * sh.float_shares.values, qfq.ffill() * sh.total_shares.values
+    fmv, tmv = fundpanel.float_mv(qfq.ffill()), qfq.ffill() * sh.total_shares.values
     val = v * 100 * qfq
     amt = val.rolling(20, min_periods=10).mean()
     turn = val / fmv

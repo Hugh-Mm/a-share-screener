@@ -63,6 +63,17 @@ def _asof_wide(df: pd.DataFrame, col: str, dates: pd.DatetimeIndex, codes, when:
     return wide.reindex(columns=codes)
 
 
+def float_mv(qfq: pd.DataFrame, fs_now: pd.Series | None = None) -> pd.DataFrame:
+    """当时的流通市值 = 真实股价 × 当时的流通股本（data/meta/shares_hist）。没有历史的股票用现在的股本 × 前复权价近似。"""
+    codes = qfq.columns
+    if fs_now is None:
+        fs_now = store.read_meta("shares").set_index("code")["float_shares"]
+    fs_now = fs_now.reindex(codes)
+    f, h = store.hist_wide("factor", qfq.index, codes), store.hist_wide("fshares", qfq.index, codes)
+    k = (h * store.read_meta("factors").set_index("code")["factor"].reindex(codes) / f)
+    return qfq * k.where(k > 0).fillna(fs_now)
+
+
 def build(dates: pd.DatetimeIndex, codes, close_qfq: pd.DataFrame | None, cfg: dict, live: bool = False) -> dict:
     """返回宽表 dict：loss(要剔除)、turnaround(扭亏名单)、goodwill_bad、small_cap、unlock_bad、
     以及展示用的 loss_streak、gw_ratio、last_dedt。缺数据时对应项为 False / NaN。"""
@@ -102,7 +113,7 @@ def build(dates: pd.DatetimeIndex, codes, close_qfq: pd.DataFrame | None, cfg: d
     sh = store.read_meta("shares")
     if close_qfq is not None and not sh.empty:
         fs = sh.set_index("code")["float_shares"].reindex(codes)
-        mv = close_qfq.reindex(index=dates, columns=codes) * fs.values
+        mv = float_mv(close_qfq.reindex(index=dates, columns=codes), fs)
         out["float_mv"] = mv
         out["small_cap"] = (mv < fc["min_float_mv"]).fillna(False)
     else:

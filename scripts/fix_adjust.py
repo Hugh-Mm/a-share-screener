@@ -172,7 +172,7 @@ def main() -> int:
     (cache / "raw").mkdir(parents=True, exist_ok=True)
     (cache / "bonus").mkdir(parents=True, exist_ok=True)
     t0 = time.time()
-    df = store.load_daily("2016-01-01")
+    df = store.load_daily("2016-01-01", real=False)
     codes = sorted(df["code"].unique())
     todo = SAMPLES if args.check else codes
     names = store.read_meta("universe").set_index("code")["name"]

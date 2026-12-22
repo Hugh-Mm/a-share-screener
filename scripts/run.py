@@ -187,7 +187,8 @@ def main() -> int:
 
     # ---- 历史 + 今天
     bars, new_fac, n_ex = today_bars(q_today[q_today["code"] != index_code], factors, today)
-    hist = store.load_daily(today - pd.Timedelta(days=620))
+    hist = store.load_daily(today - pd.Timedelta(days=620),
+                            factor=new_fac.set_index("code")["factor"].combine_first(factors.set_index("code")["factor"]))
     hist = hist[hist["date"] < today]
     df = pd.concat([hist, bars], ignore_index=True)
     w = strategy.to_wide(df)
@@ -645,6 +646,12 @@ def main() -> int:
         upd = new_fac.set_index("code")
         fac_all = pd.concat([fac_all[~fac_all.index.isin(upd.index)], upd]).reset_index()
         store.write_meta("factors", fac_all)
+        try:
+            live_ = bars["code"].unique()
+            k_ = store.update_hist(today, upd["factor"].reindex(live_), qi["float_shares"].reindex(live_))
+            print(f"历史股本表新增 {k_} 个台阶")
+        except Exception as e:
+            print("历史股本表更新失败：", e)
         if not iq.empty:
             row = {"date": today, "open": float(qi.at[index_code, "open"]),
                    "close": float(qi.at[index_code, "price"]), "high": float(qi.at[index_code, "high"]),
