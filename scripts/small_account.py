@@ -88,7 +88,7 @@ def prepare(extra: bool = False):
                 pool=pool, a2=a2, trend=trend, rank_n=rank_n, is_last=is_last, bc=cfg["backtest"],
                 start_i=int(dates.searchsorted(pd.Timestamp(START))), idx=idx.reindex(dates).ffill().values)
     if extra:
-        D["univ_df"], D["turn20_df"] = univ, turn20
+        D["univ_df"], D["turn20_df"], D["fund"] = univ, turn20, fund
         return D, w, res, cfg
     return D
 
