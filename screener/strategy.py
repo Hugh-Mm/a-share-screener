@@ -157,8 +157,10 @@ def compute(w: dict[str, pd.DataFrame], *, names: pd.Series, factor: pd.Series,
         maA = c.rolling(a["touch_ma"], min_periods=a["touch_ma"]).mean()
         touchA = (l / maA).rolling(lb, min_periods=1).min() <= 1 + a["touch_tol"]
         shrinkA = (v.rolling(5, min_periods=3).mean() / v.rolling(20, min_periods=10).mean()).shift(1) < a["shrink_ratio"]
-        setupA = touchA & (rsi_min5 >= a["rsi_low"]) & (rsi_min5 <= a["rsi_high"]) & shrinkA & \
-            (pc_ > ind.prev_valid(ma60) * 0.98)
+        setupA = touchA & (rsi_min5 >= a["rsi_low"]) & (rsi_min5 <= a["rsi_high"]) & shrinkA
+        floor = a.get("ma60_floor", 0.98)              # 昨收在 60 日线 × floor 上方；0 = 不要求
+        if floor:
+            setupA &= pc_ > ind.prev_valid(ma60) * floor
         trigA = (c > ph) & (c > ma5) & (vratio > a["vol_ratio"])
         if a.get("reclaim_ma5"):                       # 重新站上 5 日线：昨天收盘不在 5 日线上方
             trigA &= pc_ <= ind.prev_valid(ma5)

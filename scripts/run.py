@@ -469,14 +469,15 @@ def main() -> int:
         print("压舱石计算失败：", e)
 
     # ---- 净水回踩（因子池前 10% 里的完整版新版 A）
-    js_out, js_buy, js_watch = None, [], []
+    js_out, js_buy, js_watch, js_no60 = None, [], [], []
     try:
         J = cfg["jingshui"]
         pl = jingshui.pool(w, qfq, fund, res, names, cfg)
         js_buy, js_watch = jingshui.signals(res, pl, cfg, exclude=bad)
+        js_no60, _ = jingshui.signals(res, pl, cfg, exclude=bad, base=J["no60_base"])      # 对照版
         inp = pl[pl["in_pool"]]
         js_out = {"name": J["name"], "pool_pct": J["pool_pct"], "universe": int(len(pl)), "pool_size": int(len(inp)),
-                  "buy": js_buy, "watch": js_watch,
+                  "buy": js_buy, "watch": js_watch, "no60": js_no60,
                   "pool": [{"code": c, "rank": int(r["rank"]), "score": float(r["score"]), "vol20": float(r["vol20"]),
                             "turn20": float(r["turn20"]), "pb": float(r["pb"]) if r["pb"] == r["pb"] else None}
                            for c, r in inp.iterrows()]}
@@ -513,7 +514,7 @@ def main() -> int:
         if mode == "close" and not args.no_save:
             paper.ensure_books(st, cfg, day, float(idx_close.iloc[-1]))
             paper.settle(st, day, qi, fac_now, cfg, ctx)
-            lists = {"jingshui": js_buy, "duli": dl_buy, **{k: [r["代码"] for r in rows] for k, (rows, _) in strat_rows.items()}}
+            lists = {"jingshui": js_buy, "jingshui_no60": js_no60, "duli": dl_buy, **{k: [r["代码"] for r in rows] for k, (rows, _) in strat_rows.items()}}
             paper.decide(st, day, lists, anchor_lists, qi, fac_now, cfg, ctx)
             paper.save(st)
         if st.get("books"):

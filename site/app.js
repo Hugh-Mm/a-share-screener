@@ -129,6 +129,8 @@
       { k: "turn20", t: "日均换手", f: (r) => pct(r.turn20, 2, false) },
       { k: "pb", t: "PB", f: (r) => num(r.pb, 2) }, C.rsi5, C.vr, C.trend, C.excl];
     table($("#js-buy"), cols, buy, { sortKey: "rank", asc: true, empty: "今天没有信号（这个策略信号很少，平均每天不到 1 只）" });
+    const extra = (J.no60 || []).filter((c) => !bset.has(c));
+    table($("#js-no60"), cols, extra.map(mk), { sortKey: "rank", asc: true, empty: "今天没有多出来的信号" });
     table($("#js-watch"), cols, watch, { sortKey: "rank", asc: true, empty: "无" });
     table($("#js-pool"), [...cols, { k: "sig", t: "状态", f: (r) => (bset.has(r.code) ? '<span class="tag up">买入</span>' : wset.has(r.code) ? '<span class="tag">观察</span>' : ""),
       sv: (r) => (bset.has(r.code) ? 2 : wset.has(r.code) ? 1 : 0) }], J.pool.map((x) => mk(x.code)), { sortKey: "rank", asc: true });
@@ -182,7 +184,8 @@
   // ---------------------------------------------------------------- 纸上交易
   let paperDone = false;
   const money = (x) => (isNum(x) ? Math.round(x).toLocaleString("zh-CN") : "-");
-  const PCOL = { JS: "--series-1", AN: "--series-2", A: "--series-3", B: "--series-4", C: "--series-5", AS: "--series-6", DL: "--series-7" };   // 颜色跟着账户走
+  const PCOL = { JS: "--series-1", AN: "--series-2", A: "--series-3", B: "--series-4", C: "--series-5", AS: "--series-6", DL: "--series-7", JN: "--series-1" };   // 颜色跟着账户走
+  const PDOT = { JN: 1 };          // 对照账户：和净水回踩同色、点线
   function renderPaper() {
     if (paperDone) return;
     paperDone = true;
@@ -208,9 +211,9 @@
     ], P.books);
     const ch = mkChart($("#pp-chart"));
     const items = P.books.map((b) => {
-      const sr = line(ch, css(PCOL[b.key] || "--text-secondary"));
+      const sr = line(ch, css(PCOL[b.key] || "--text-secondary"), PDOT[b.key] ? { lineStyle: 1 } : {});
       sr.setData(b.nav.map(([t, v]) => ({ time: t, value: v })));
-      return { name: b.name, s: sr, color: css(PCOL[b.key] || "--text-secondary") };
+      return { name: b.name, s: sr, color: css(PCOL[b.key] || "--text-secondary"), dot: PDOT[b.key] };
     });
     const ib = P.books.find((b) => b.idx && b.idx.length) || P.books[0];
     if (ib.idx && ib.idx.length) {
@@ -573,7 +576,7 @@
   function legend(el, items, ch, fmt) {
     const draw = (vals) => {
       el.innerHTML = items.map((it, i) =>
-        `<span><i style="background:${it.color}"></i>${it.name}${vals ? " <b>" + (vals[i] ?? "-") + "</b>" : ""}</span>`).join("");
+        `<span><i style="background:${it.dot ? `repeating-linear-gradient(90deg, ${it.color} 0 3px, transparent 3px 6px)` : it.color}"></i>${it.name}${vals ? " <b>" + (vals[i] ?? "-") + "</b>" : ""}</span>`).join("");
     };
     draw(null);
     if (ch) ch.subscribeCrosshairMove((p) => {

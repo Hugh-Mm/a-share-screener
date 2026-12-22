@@ -69,10 +69,10 @@ def pool(w: dict, qfq: pd.DataFrame, fund: dict, res: dict, names: pd.Series, cf
     return df.sort_values("rank")
 
 
-def signals(res: dict, pl: pd.DataFrame, cfg: dict, exclude=()) -> tuple[list[str], list[str]]:
+def signals(res: dict, pl: pd.DataFrame, cfg: dict, exclude=(), base: str | None = None) -> tuple[list[str], list[str]]:
     """今天的净水回踩信号与观察名单（按因子池排名排序）。
     观察 = 回调形态已满足（周线向上、碰 10 日线、RSI、缩量、60 日线），还没出现放量站回 5 日线。"""
-    base = cfg["jingshui"]["base"]
+    base = base or cfg["jingshui"]["base"]
     if pl.empty or f"buy_{base}" not in res:
         return [], []
     last = res[f"buy_{base}"].index[-1]

@@ -747,6 +747,53 @@
      0.0
     ]
    ]
+  },
+  "JN": {
+   "name": "净水回踩（去掉60日线）",
+   "start": "2026-12-22",
+   "idx_start": 3956.55,
+   "cash": 1000000.0,
+   "capital": 1000000.0,
+   "positions": [],
+   "pending_buys": [
+    {
+     "code": "sh600016",
+     "name": "民生银行",
+     "industry": "银行",
+     "signal_date": "2026-12-22",
+     "signal_px": 3.48,
+     "note": "净水回踩（去掉60日线）信号",
+     "backup": false
+    },
+    {
+     "code": "sh601288",
+     "name": "农业银行",
+     "industry": "银行",
+     "signal_date": "2026-12-22",
+     "signal_px": 7.419999999999999,
+     "note": "净水回踩（去掉60日线）信号",
+     "backup": false
+    },
+    {
+     "code": "sz001979",
+     "name": "招商蛇口",
+     "industry": "房地产",
+     "signal_date": "2026-12-22",
+     "signal_px": 7.95,
+     "note": "净水回踩（去掉60日线）信号",
+     "backup": false
+    }
+   ],
+   "pending_sells": [],
+   "closed": [],
+   "skipped": [],
+   "nav": [
+    [
+     "2026-12-22",
+     1.0,
+     0.0
+    ]
+   ]
   }
  },
  "settled": "2026-12-22",
