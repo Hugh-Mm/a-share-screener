@@ -50,6 +50,26 @@ def industry_rank(ret20: pd.DataFrame, industry: pd.Series) -> pd.DataFrame:
     return out
 
 
+def apply_env(res: dict, idx_close: pd.Series, cfg: dict) -> dict:
+    """标准 A/B/C 的开仓环境（strategies.*.env：大盘强势、板块强势）。不满足的买入信号改放进观察名单。
+
+    只在实盘调用；compute() 仍输出不带环境条件的原始信号，研究脚本和其他策略不受影响。
+    """
+    for k, s in cfg.get("strategies", {}).items():
+        e = s.get("env")
+        if not e or f"buy_{k}" not in res:
+            continue
+        buy = res[f"buy_{k}"].fillna(False).astype(bool)
+        ok = pd.DataFrame(True, index=buy.index, columns=buy.columns)
+        if e.get("market_ma"):
+            m = market_state(idx_close, e["market_ma"])["ok"].reindex(buy.index).ffill().fillna(False).astype(bool)
+            ok = ok.mul(m, axis=0).astype(bool)
+        if e.get("sector_top"):
+            ok &= (res["ind_rank"].reindex(index=buy.index, columns=buy.columns).astype(float) >= e["sector_top"])
+        res[f"buy_{k}"], res[f"watch_{k}"] = buy & ok, res[f"watch_{k}"].fillna(False).astype(bool) | (buy & ~ok)
+    return res
+
+
 def compute(w: dict[str, pd.DataFrame], *, names: pd.Series, factor: pd.Series,
             idx_close: pd.Series, cfg: dict, ind_rank: pd.DataFrame | None = None,
             rs_rank: pd.DataFrame | None = None, fund: dict | None = None) -> dict:

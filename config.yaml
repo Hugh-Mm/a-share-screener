@@ -43,8 +43,12 @@ exit:
 
 # 三套选股标准（实盘分别列出名单；回测和原规则对比）
 strategies:
+  # env：开仓环境（2026-12-23 加，只对 A/B/C 生效，回测见 reports/abc_env.md）。不满足时不出买入信号，只进观察名单
+  #   market_ma = 沪深300 收盘在 N 周均线上方才开仓；sector_top = 所在一级行业 20 日涨幅排名（0~1）不低于此值
+  #   bt = 加条件后的回测（5 只、+20% 或满 60 天卖），只用来在网页上显示，换条件时一起改
   A:
     name: 趋势回调
+    env: {market_ma: 20, sector_top: 0.50, bt: {before: -0.021, cagr: 0.078, train: 0.054, valid: 0.106, mdd: -0.36}}
     touch_ma: 20             # 近 lookback 天最低价碰到 20 日均线（误差 touch_tol）
     touch_tol: 0.01
     rsi_low: 35              # 近 lookback 天 RSI 最低值在 35~55（回调但没有崩）
@@ -91,11 +95,13 @@ strategies:
     ma60_floor: 0
   B:
     name: 超跌反弹
+    env: {market_ma: 20, sector_top: 0.67, bt: {before: -0.001, cagr: 0.024, train: 0.015, valid: 0.042, mdd: -0.43}}
     ma_long: 250             # 250 日均线不低于 20 天前（排除长期下跌）
     oversold: 30             # 近 lookback 天 RSI < 30 或底背离
     exit: {atr_mult: 1.5, take_profit_atr: 2.0, rsi_exit: 60, max_hold: 5, death_cross: false}
   C:
     name: 放量突破
+    env: {market_ma: 20, bt: {before: 0.031, cagr: 0.085, train: 0.085, valid: 0.086, mdd: -0.32}}
     box_days: 20             # 前 20 日箱体
     box_max_range: 0.15      # 箱体（最高-最低）/ 收盘 ≤ 15%
     vol_ratio: 1.5           # 触发：收盘突破箱体最高价，量比 > 1.5

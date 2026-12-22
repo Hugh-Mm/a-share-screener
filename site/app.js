@@ -404,37 +404,29 @@
     B: (p) => `${p.ma_long}日均线没有下降；近5日 RSI &lt; ${p.oversold} 或底背离；今天 MACD 柱子在零轴下拐头，收阳且收涨。`,
     C: (p) => `周线向上；前${p.box_days}日箱体振幅 ≤ ${(p.box_max_range * 100).toFixed(0)}%；今天放量（量比 &gt; ${p.vol_ratio}）突破箱体最高价，RSI ${p.rsi_min}~${p.rsi_max}。`,
   };
-  function exitText(e) {
-    const a = [`止损 ${e.atr_mult}×ATR（移动）`];
-    if (e.take_profit_atr) a.push(`止盈 +${e.take_profit_atr}×ATR`);
-    if (e.rsi_exit) a.push(`RSI≥${e.rsi_exit} 卖`);
-    if (e.max_hold) a.push(`最多持有 ${e.max_hold} 天`);
-    if (e.death_cross) a.push("MACD 死叉卖");
-    if (e.weekly_rsi_overbought) a.push(`周RSI≥${e.weekly_rsi_overbought} 卖`);
-    if (e.time_stop_days) a.push(`${e.time_stop_days} 天涨幅不足 ${e.time_stop_atr}×ATR 卖`);
-    return a.join("；");
+  // 开仓环境：大盘强势、板块强势（config 的 strategies.*.env）
+  function envText(e) {
+    if (!e) return "";
+    const a = [];
+    if (e.market_ma) a.push(`沪深300 在 ${e.market_ma} 周均线上方`);
+    if (e.sector_top) a.push(`所在行业 20 日涨幅排在前 ${Math.round((1 - e.sector_top) * 100)}%`);
+    return `<b>开仓条件：${a.join("，并且")}</b>。不满足时不出买入信号，形态到位的放进观察名单。<br>`;
   }
-  function btLine(k) {
-    const x = btOf(k);
-    if (!x) return "";
-    const b = x.summary.B;
-    return `回测 ${BT.period[0].slice(0, 4)}–${BT.period[1].slice(0, 4)}（只在大盘强势时开仓）：总收益 <b class="${updn(b["总收益"])}">${pct(b["总收益"], 1)}</b>，` +
-      `最大回撤 ${pct(b["最大回撤"], 1)}，按天平均每笔 训练 ${pct(x.train.day_avg)} / 验证 ${pct(x.valid.day_avg)}。`;
+  function btLine(st) {
+    const b = st.env && st.env.bt;
+    return b ? `回测（2017 年至今，5 只）：年化 <b class="${updn(b.cagr)}">${pct(b.cagr, 1)}</b>，不加开仓条件时 ${pct(b.before, 1)}；` +
+      `2017–2022 年 ${pct(b.train, 1)}，2023 年以后 ${pct(b.valid, 1)}，最大回撤 ${pct(b.mdd, 0)}。` : "";
   }
   function renderStrats() {
     const st = D.strategies || {};
     const ks = Object.keys(st);
-    // 回测结论提示
-    if (BT && BT.strategies) {
-      const bad = ks.filter((k) => { const x = btOf(k); return x && x.summary.B["总收益"] < 0; });
-      $("#bt-warn").innerHTML = bad.length
-        ? `回测提示：标准 ${bad.join("、")} 在 ${BT.period[0].slice(0, 4)} 年以来的回测里是亏损的（详见“测试”里的“回测”）。名单只是规则筛出的候选，不是投资建议。`
-        : "名单只是规则筛出的候选，不是投资建议。";
-    }
+    $("#bt-warn").innerHTML = D.market.ok
+      ? "今天大盘强势（沪深300 在 20 周均线上方），A、B、C 可以出买入信号。"
+      : "今天大盘弱势（沪深300 低于 20 周均线），<b>A、B、C 不开仓</b>，形态到位的股票在观察名单里。";
     $("#strats").innerHTML = ks.map((k) => {
       const nb = S.filter((s) => s["s" + k] === "buy").length, nw = S.filter((s) => s["s" + k] === "watch").length;
       return `<h2>标准 ${k} ${esc(st[k].name)}：买入信号 ${nb} 只 · 观察 ${nw} 只</h2>
-        <p class="hint">${RULES[k] ? RULES[k](st[k]) : ""}<br>卖出：${exitText(st[k].exit)}<br>${btLine(k)}</p>
+        <p class="hint">${RULES[k] ? RULES[k](st[k]) : ""}<br>${envText(st[k].env)}卖出：涨 20% 或满 60 个交易日（和纸上账户一致）；表里的止损价只作参考。<br>${btLine(st[k])}</p>
         <div class="tbl-wrap"><table id="sb-${k}"></table></div>
         <details class="watch"><summary>观察名单（${nw} 只）</summary><div class="tbl-wrap"><table id="sw-${k}"></table></div></details>`;
     }).join("");
@@ -444,7 +436,7 @@
         { k: "stp", t: "止损价", f: (r) => num(r.price - ex.atr_mult * r.atr), sv: (r) => r.price - ex.atr_mult * r.atr }];
       if (ex.take_profit_atr) cols.push({ k: "tgt", t: "止盈价", f: (r) => num(r.price + ex.take_profit_atr * r.atr), sv: (r) => r.price + ex.take_profit_atr * r.atr });
       cols.push(C.excl);
-      table($("#sb-" + k), cols, S.filter((s) => s["s" + k] === "buy"), { sortKey: k === "B" ? "rsi" : "score", asc: k === "B", empty: "今天没有信号" });
+      table($("#sb-" + k), cols, S.filter((s) => s["s" + k] === "buy"), { sortKey: k === "B" ? "rsi" : "score", asc: k === "B", empty: st[k].env && st[k].env.market_ma && !D.market.ok ? "大盘弱势，今天不开仓" : "今天没有信号" });
       table($("#sw-" + k), [C.code, C.name, C.ind, C.price, C.chg, C.rsi, C.vr, C.dist, C.rsr, C.score],
         S.filter((s) => s["s" + k] === "watch"), { sortKey: "score", empty: "（无）" });
     });

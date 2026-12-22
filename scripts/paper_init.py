@@ -49,6 +49,7 @@ def main() -> int:
     extras = fundpanel.live_extras(codes, cfg)
     rsr = strategy.rs_rank(w["close"], cfg.get("strength", {}).get("rs_days", 120))
     res = strategy.compute(w, names=names, factor=fac, idx_close=idx, cfg=cfg, ind_rank=ind_rank, rs_rank=rsr, fund=fund)
+    strategy.apply_env(res, idx, cfg)
     last = w["close"].index[-1]
     day = f"{last:%Y-%m-%d}"
     fcfg = cfg["fundamental"]

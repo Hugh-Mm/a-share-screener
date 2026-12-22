@@ -51,14 +51,11 @@
       </div>
     </div>
 
-    <!-- 测试区（原规则、A/B/C：回测都亏钱，只观察） -->
+    <!-- 测试区（原规则、A/B/C：只观察） -->
     <section id="tab-signals" class="tab">
-      <div class="note"><b>测试区</b>：原规则和标准 A、B、C 在 2017–2026 的回测里扣成本后都亏钱（优化卖法、加排雷后最好也只有年化 +1%~+7%），
+      <div class="note"><b>测试区</b>：标准 A、B、C 从 2026-12-23 起加了大盘和板块条件，回测比原来好，但仍不如三个主策略；
         <b>不作为买入提示</b>，名单只用于观察和纸上交易对照。详见
-        <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/optimize_A.md">A</a> /
-        <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/optimize_B.md">B</a> /
-        <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/optimize_C.md">C 优化</a>、
-        <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/landmine.md">排雷测试</a>。</div>
+        <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/abc_env.md">开仓条件回测</a>。</div>
       <div class="tiles" id="tiles"></div>
       <div class="note" id="bt-warn"></div>
       <div id="strats"></div>
@@ -228,6 +225,7 @@
 
     <!-- 回测 -->
     <section id="tab-bt" class="tab">
+      <div class="note">这一页是 A、B、C 的<b>旧规则</b>（2026-12-23 加开仓条件之前，用止损卖法）。现在的规则和回测数字见“测试区”。</div>
       <h2>各选股标准对比</h2>
       <p class="hint" id="cmp-hint"></p>
       <div class="tbl-wrap"><table id="bt-cmp"></table></div>

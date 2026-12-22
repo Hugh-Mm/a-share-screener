@@ -225,6 +225,7 @@ def main() -> int:
     rsr = strategy.rs_rank(w["close"], cfg.get("strength", {}).get("rs_days", 120))
     res = strategy.compute(w, names=names, factor=fac_now, idx_close=idx_close, cfg=cfg, ind_rank=ind_rank,
                            rs_rank=rsr, fund=fund)
+    strategy.apply_env(res, idx_close, cfg)          # A/B/C 的开仓环境
     mkt = strategy.market_state(idx_close, cfg["market"]["weekly_ma"]).iloc[-1]
 
     # 展示用的几个指数（上证指数、深证成指、沪深300）：历史取同花顺，今天用实时行情
@@ -562,23 +563,19 @@ def main() -> int:
     else:
         lines += ["还没有填写持仓，编辑 `holdings.yaml` 后自动出现。", ""]
     lines += ["## 测试区（原规则、A/B/C）", "",
-              "> 原规则和标准 A、B、C 回测扣成本后都亏钱，不作为买入提示，只观察（reports/optimize_A.md、optimize_B.md、optimize_C.md）。", "",
+              "> A、B、C 只在大盘强势时出买入信号（A、B 还要求板块强），回测仍不如三个主策略，只观察（reports/abc_env.md）；原规则是对照。", "",
               f"### 原规则：买入信号（{len(buy_rows)} 只）", "",
               "条件：周线向上 + 近5日RSI<30或底背离 + 今天MACD金叉 + 放量。按总分排序。", "",
               md_table(buy_rows),
               f"融资余额对比：{mlabel}", "",
               f"### 原规则：观察名单（等待金叉，前 {len(watch_rows)} 只）", "", md_table(watch_rows)]
-    btj = {}
-    try:
-        import json as _json
-        btj = {x["key"]: x for x in _json.loads((REPORTS / "backtest.json").read_text(encoding="utf-8"))["strategies"]}
-    except Exception:
-        pass
     for k, (rows, wl) in strat_rows.items():
         sx = cfg["strategies"][k]
-        b = btj.get(k, {}).get("summary", {}).get("B")
-        warn = (f"回测（2017 至今，只在大盘强势时开仓、最多持有 10 只）：总收益 {fmt(b['总收益'], 1, True)}，"
-                f"最大回撤 {fmt(b['最大回撤'], 1, True)}。" if b else "")
+        b = (sx.get("env") or {}).get("bt")
+        warn = (f"回测（2017 至今，5 只，涨 20% 或满 60 个交易日卖）：年化 {fmt(b['cagr'], 1, True)}，"
+                f"最大回撤 {fmt(b['mdd'], 0, True)}。" if b else "")
+        if (sx.get("env") or {}).get("market_ma") and not bool(mkt["ok"]):
+            warn += "今天大盘弱势，不开仓，形态到位的放在观察名单。"
         lines += [f"### 标准 {k} {sx['name']}（测试）：信号 {len(rows)} 只，观察 {len(wl)} 只", "",
                   warn + "名单只是规则筛出的候选，不是投资建议。", "", md_table(rows[:30])]
     if anchor_out:
