@@ -4,6 +4,7 @@
     python scripts/fetch_flows.py margin   # 上交所两融汇总（每天）+ 个股融资余额（每 5 个交易日）
     python scripts/fetch_flows.py stock    # 新浪：每只股票每天的资金净流入、主力（大单）净流入
     python scripts/fetch_flows.py price    # 主要 ETF 的日线价格（同花顺）
+    python scripts/fetch_flows.py real     # 新浪：每只股票每天的真实（不复权）收盘价、真实换手率、成交额，用来修正历史股本
 缓存目录：环境变量 COMBO_CACHE 下的 flows/。
 没有的：深交所 ETF 份额（接口连不上）、北向资金历史、开放式基金申购赎回。
 """
@@ -117,6 +118,18 @@ def f_stock(c):
     return [[x["opendate"], round(float(x["netamount"] or 0)), round(float(x["r0_net"] or 0))] for x in j or [] if x["opendate"] >= "2016-06-01"]
 
 
+def f_real(c):
+    j = get("https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/MoneyFlow.ssl_qsfx_zjlrqs?page=1&num=2720&sort=opendate&asc=0"
+            f"&daima={c}", "https://vip.stock.finance.sina.com.cn/", pause=0.3).json()
+    o = []
+    for x in j or []:
+        if x["opendate"] < "2016-01-01":
+            continue
+        ra, na = float(x["ratioamount"] or 0), float(x["netamount"] or 0)
+        o.append([x["opendate"], float(x["trade"] or 0), float(x["turnover"] or 0), round(na / ra) if abs(ra) > 2e-4 else None])     # 换手单位：万分之一
+    return o
+
+
 def f_price(c):
     df = sources.ths_kline(f"sh_{c}", "00", "2016-01-01")
     time.sleep(0.5)
@@ -134,5 +147,7 @@ if __name__ == "__main__":
         u = store.read_meta("universe")["code"].tolist()
         cy = ("300", "301", "302")
         run("stock", sorted((c for c in u if c[:2] in ("sh", "sz")), key=lambda c: c[2:5] in cy), f_stock, 4)
+    elif k == "real":
+        run("real", store.read_meta("universe")["code"].tolist(), f_real, 4)
     elif k == "price":
         run("price", json.loads((DIR / "need_price.json").read_text()), f_price, 2)
