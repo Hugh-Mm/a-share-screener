@@ -11,6 +11,8 @@
   --series-3: #00b894;
   --series-4: #f2a600;
   --series-5: #9b59d0;
+  --series-6: #4a7c1f;
+  --series-7: #d6409f;
   --up: #dc3c3d;      /* A股习惯：红涨 */
   --down: #0aac23;    /* 绿跌 */
   --accent-bg: #eef5fd;
@@ -29,6 +31,8 @@
     --series-3: #00a888;
     --series-4: #d28e05;
     --series-5: #a66be0;
+    --series-6: #6a9a35;
+    --series-7: #dd5aa8;
     --up: #eb6263;
     --down: #0aac23;
     --accent-bg: #16263a;

@@ -55,7 +55,7 @@ def _asof_wide(df: pd.DataFrame, col: str, dates: pd.DatetimeIndex, codes, when:
     """把 (code, when, col) 做成宽表：每个交易日取 when ≤ 当天 的最新值。"""
     x = df[["code", when, col]].dropna(subset=[when]).copy()
     x[when] = pd.to_datetime(x[when]).astype(dates.dtype)     # 统一日期精度
-    x = x.sort_values(when)
+    x = x.sort_values(when, kind="stable")      # 年报和一季报同一天到期：保持原来按报告期的顺序，取较新的一季
     x = x.drop_duplicates(["code", when], keep="last")
     wide = x.pivot(index=when, columns="code", values=col)
     allidx = wide.index.union(dates)

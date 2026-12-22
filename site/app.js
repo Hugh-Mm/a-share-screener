@@ -109,6 +109,7 @@
     renderHold();
     renderAnchor();
     renderJS();
+    renderDuli();
   }
 
   // ---------------------------------------------------------------- 净水回踩
@@ -133,10 +134,55 @@
       sv: (r) => (bset.has(r.code) ? 2 : wset.has(r.code) ? 1 : 0) }], J.pool.map((x) => mk(x.code)), { sortKey: "rank", asc: true });
   }
 
+  // ---------------------------------------------------------------- 独立思考
+  function renderDuli() {
+    const J = D.duli;
+    if (!J) { $("#dl-state").textContent = "暂无数据。"; return; }
+    const bk = D.paper && D.paper.books && D.paper.books.find((b) => b.key === "DL");
+    const active = !!bk && bk.positions.some((p) => !p.selling);
+    const live = D.mode === "intraday" ? "（盘中，以收盘为准）" : "";
+    $("#dl-state").innerHTML = J.signal
+      ? (active ? `<b>今天跌停 ${J.ndt} 家，达到信号线</b>${live}，但上一轮还没卖完，不加仓。`
+        : `<b>出信号：今天跌停 ${J.ndt} 家</b>${live}。规则是下一个交易日开盘买下面标"买入"的 ${J.buy_n} 只，持有 ${J.hold_days} 个交易日。`)
+      : `<b>今天没有信号，不买</b>${live}。跌停 ${J.ndt} 家，还差 ${J.need - J.ndt} 家才到 ${J.need} 家。`;
+    const lastR = J.rounds.length ? J.rounds[J.rounds.length - 1].date : "-";
+    $("#dl-tiles").innerHTML = [["今天跌停 / 需要", `${J.ndt} / ${J.need} 家`], ["最近一次信号", lastR], ["排雷后可选", `${J.eligible} 只`],
+      ["纸上账户", bk ? (bk.positions.length ? `持有 ${bk.positions.length} 只` : "空仓等待") : "-"]]
+      .map(([l, v]) => `<div class="tile"><div class="v" style="font-size:20px">${v}</div><div class="l">${l}</div></div>`).join("");
+    const go = J.signal && !active;
+    $("#dl-list-title").textContent = go ? "买入名单" : "预备名单（现在不买）";
+    $("#dl-list-hint").textContent = go ? `前 ${J.buy_n} 只开盘买不进时，按顺序由后面的替补。`
+      : `按今天的数据，如果现在出信号会买前 ${J.buy_n} 只。名单每天会变，只供提前研究。`;
+    table($("#dl-cand"), [{ k: "order", t: "顺序", tip: "先按名次每个行业取一只，再按名次补" },
+      { k: "pick", t: "状态", left: true, sv: (r) => +r.pick, f: (r) => (r.pick ? `<span class="tag ${go ? "up" : ""}">${go ? "买入" : "正选"}</span>` : '<span class="muted">替补</span>') },
+      C.code, C.name, C.ind, C.price, C.chg,
+      { k: "yoy", t: "扣非同比增量(亿)", tip: "最新单季扣非净利润比去年同期多多少", f: (r) => num(r.yoy), cls: (r) => updn(r.yoy) },
+      { k: "dedt", t: "单季扣非(亿)", f: (r) => num(r.dedt), cls: (r) => updn(r.dedt) }, { k: "period", t: "财报期" },
+      { k: "d20", t: "20日涨幅", f: (r) => pct(r.d20, 1), cls: (r) => updn(r.d20) },
+      { k: "d60", t: "60日涨幅", f: (r) => pct(r.d60, 1), cls: (r) => updn(r.d60) },
+      { k: "fmv", t: "流通市值(亿)", f: (r) => num(r.fmv, 0) },
+      { k: "pe", t: "市盈率", tip: "总市值 ÷ 近 4 季净利润", f: (r) => num(r.pe, 1) }, C.excl],
+      J.cand.map((x) => ({ ...(byCode.get(x.code) || {}), ...x })), { sortKey: "order", asc: true });
+    table($("#dl-rounds"), [{ k: "date", t: "信号日", left: true }, { k: "ndt", t: "跌停家数" }], J.rounds, { sortKey: "date", empty: "无" });
+    $("#dl-need").textContent = J.need;
+  }
+  let duliDone = false;
+  function drawDuli() {          // 图表要等标签页显示后再画，否则宽度是 0
+    const J = D && D.duli;
+    if (duliDone || !J) return;
+    duliDone = true;
+    const ch = mkChart($("#dl-chart"));
+    const s = ch.addHistogramSeries({ color: css("--series-1"), priceLineVisible: false, lastValueVisible: false, priceFormat: { type: "price", precision: 0, minMove: 1 } });
+    s.setData(J.series.map(([t, v]) => ({ time: t, value: v })));
+    s.createPriceLine({ price: J.need, color: css("--text-secondary"), lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "信号线" });
+    legend($("#dl-legend"), [{ name: "跌停家数", s, color: css("--series-1") }], ch, (v) => v);
+    ch.timeScale().fitContent();
+  }
+
   // ---------------------------------------------------------------- 纸上交易
   let paperDone = false;
   const money = (x) => (isNum(x) ? Math.round(x).toLocaleString("zh-CN") : "-");
-  const PCOL = ["--series-1", "--series-2", "--series-3", "--series-4", "--series-5"];
+  const PCOL = { JS: "--series-1", AN: "--series-2", A: "--series-3", B: "--series-4", C: "--series-5", AS: "--series-6", DL: "--series-7" };   // 颜色跟着账户走
   function renderPaper() {
     if (paperDone) return;
     paperDone = true;
@@ -161,10 +207,10 @@
       { k: "cause", t: "最常见亏损原因", left: true, f: topCause },
     ], P.books);
     const ch = mkChart($("#pp-chart"));
-    const items = P.books.map((b, i) => {
-      const sr = line(ch, css(PCOL[i % PCOL.length]));
+    const items = P.books.map((b) => {
+      const sr = line(ch, css(PCOL[b.key] || "--text-secondary"));
       sr.setData(b.nav.map(([t, v]) => ({ time: t, value: v })));
-      return { name: b.name, s: sr, color: css(PCOL[i % PCOL.length]) };
+      return { name: b.name, s: sr, color: css(PCOL[b.key] || "--text-secondary") };
     });
     const ib = P.books.find((b) => b.idx && b.idx.length) || P.books[0];
     if (ib.idx && ib.idx.length) {
@@ -181,7 +227,7 @@
   function paperBook(key) {
     const b = D.paper.books.find((x) => x.key === key);
     if (!b) return;
-    const rule = b.source === "anchor" ? "跟随压舱石每周调仓，等权 20 只" : b.source === "anchor_small" ? "跟随压舱石小资金版每周调仓，等权 5 只" : `最多 ${b.slots} 只；收盘涨到 +${(b.take_profit * 100).toFixed(0)}% 或满 ${b.max_days} 个交易日卖出`;
+    const rule = b.source === "anchor" ? "跟随压舱石每周调仓，等权 20 只" : b.source === "anchor_small" ? "跟随压舱石小资金版每周调仓，等权 5 只" : b.source === "duli" ? `跌停 ≥ 50 家才买，${b.slots} 只，持有 ${b.max_days} 个交易日` : `最多 ${b.slots} 只；收盘涨到 +${(b.take_profit * 100).toFixed(0)}% 或满 ${b.max_days} 个交易日卖出`;
     $("#pp-tiles").innerHTML = [["总资产", money(b.equity)], ["总收益", pct(b.ret)], ["现金", money(b.cash)],
       ["已实现 / 浮动盈亏", `${money(b.realized)} / ${money(b.unrealized)}`],
       ["最好一笔", b.best ? `${esc(b.best.name)} ${pct(b.best.ret, 1)}` : "-"], ["最差一笔", b.worst ? `${esc(b.worst.name)} ${pct(b.worst.ret, 1)}` : "-"],
@@ -824,6 +870,7 @@
     if (name === "market") renderMarket();
     if (name === "bt") renderBT();
     if (name === "paper") renderPaper();
+    if (name === "duli") drawDuli();
     history.replaceState(null, "", "#" + name);
   }
   $$(".tabs button").forEach((b) => b.onclick = () => switchTab(b.dataset.tab));

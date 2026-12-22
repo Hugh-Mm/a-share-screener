@@ -39,9 +39,18 @@
 - 依据：[`reports/a2_increment.md`](reports/a2_increment.md)、[`reports/small_account.md`](reports/small_account.md)、
   [`reports/a2_ablation.md`](reports/a2_ablation.md)。回测增量不显著，先做纸上交易。
 
+## 独立思考
+
+仪表盘"独立思考"页（`screener/duli.py`，参数在 `config.yaml` 的 `duli`）。平时空仓，大盘恐慌时买"业绩改善、但前期跌得多"的股票，直接排除净水回踩的因子池。
+
+- **时机**：流动性够的非 ST 股票里，当天跌停 ≥ **50 家**；第二天开盘买，持有 10 个交易日卖出，一轮卖完才开下一轮。
+- **选股**：流通市值 20~500 亿，不含创业板和银行、煤炭、公用事业、交运、石油石化；剔除近期炒热、近期跌停、连亏 2 季以上、近 4 季亏损的；
+  按扣非同比增量 ÷ 市值、20 日跌幅、60 日跌幅等权打分取前 20 名，再按名次每个行业取一只，买前 5 只。
+- 回测年化约 +12.8%、最大回撤约 -27%，但十年只有 53 次信号，先做纸上交易。见 [`reports/panic_value.md`](reports/panic_value.md)、[`reports/combo_search.md`](reports/combo_search.md)。
+
 ## 纸上交易
 
-仪表盘"纸上交易"页（`screener/paper.py`，参数在 `config.yaml` 的 `paper`）。净水回踩、压舱石、压舱石小资金版、A、B、C 各一个模拟账户（起始 100 万），
+仪表盘"纸上交易"页（`screener/paper.py`，参数在 `config.yaml` 的 `paper`）。净水回踩、独立思考、压舱石、压舱石小资金版、A、B、C 各一个模拟账户（起始 100 万），
 从 2026-12-21 收盘开始，每天收盘那次运行结算：用当天开盘价执行前一天收盘定下的买卖，再按收盘价估值。
 
 - 开盘涨停买不进、一字跌停卖不出、停牌顺延；100 股取整；扣佣金、印花税、滑点；收益按复权价算（分红不算亏损）。

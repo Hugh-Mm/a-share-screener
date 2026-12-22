@@ -5,6 +5,7 @@
   池子：非 ST、上市满 120 天、20 日均成交额 ≥ 3000 万、流通市值 ≥ 20 亿、不含创业板、不含净水回踩因子池
   去蓝筹：流通市值 < 500 亿，不含银行 / 煤炭 / 公用事业 / 交通运输 / 石油石化
   排雷（热度）：近 5 天有涨停、近 20 天有跌停、20 日波动 / 单日最大涨幅 / 换手 各最高 20% 的剔除
+  排雷（亏损）：连续 ≥ 2 季扣非亏损、近 4 季净利润合计亏损的剔除（2026-12-22 加入：不加时名单里常有长期亏损、只是亏得少了的公司）
   打分：扣非同比增量 ÷ 市值（越大越好）+ 20 日跌幅 + 60 日跌幅，三项百分位等权，取前 20 名，账户随机拿其中 5 只
 
     python scripts/panic_value.py
@@ -50,6 +51,9 @@ def main():
     fin = fundpanel._read("fin_q").sort_values(["code", "period"]).copy()
     fin["avail"] = fin.period.map(fundpanel.avail_date)
     fin["yoy"] = fin.dedt_q - fin.groupby("code").dedt_q.shift(4)
+    fin["ttm"] = fin.groupby("code").np_q.rolling(4).sum().values
+    ttm = fundpanel._asof_wide(fin.dropna(subset=["ttm"]), "ttm", dates, codes).values
+    lossy = (D["fund"]["loss_streak"].values >= 2) | ~(ttm > 0)
     yoy = fundpanel._asof_wide(fin.dropna(subset=["yoy"]), "yoy", dates, codes).values
     tmv = (qfq.ffill() * store.read_meta("shares").set_index("code").total_shares.reindex(codes).values).values
     sh = lambda k: C / np.vstack([np.full((k, C.shape[1]), np.nan), C[:-k]]) - 1  # noqa: E731
@@ -67,8 +71,10 @@ def main():
         z = o / np.maximum(k.sum(1, keepdims=True), 1)
         return np.where(k, z, np.where(u, 0.5, np.nan))
 
-    def build(base, fs, mine=True, noblue=True, top=TOP):
+    def build(base, fs, mine=True, noblue=True, top=TOP, loss=True):
         u = base.copy()
+        if loss:
+            u &= ~lossy
         if mine:
             u &= ~zt5 & ~dt20
             for h in heat:
@@ -85,14 +91,22 @@ def main():
     pools = {"main": build(U, main_f), "nomine": build(U, main_f, False), "blue": build(U, main_f, True, False),
              "imp": build(U, main_f[:1]), "drop": build(U, main_f[1:]), "none": build(U, None),
              "size": build(U, [(imp, 1), (fmv, -1)], False), "st": build(Ub, main_f), "top10": build(U, main_f, top=10),
-             "top40": build(U, main_f, top=40)}
+             "top40": build(U, main_f, top=40), "lossy": build(U, main_f, loss=False)}
+    # 网页 / 纸上交易的挑法：前 20 名里按名次每个行业取一只，取前 5 只
+    sc = sum((rank(a, U) if w_ > 0 else 1 - rank(a, U)) for a, w_ in main_f)
+    pools["live"] = np.zeros_like(U)
+    for t in panic.ep_dates(G["sig"], s0, n, HOLD):
+        j = np.flatnonzero(pools["main"][t])
+        j = j[np.argsort(-sc[t, j], kind="stable")][:TOP]
+        first = list(pd.Series(j).groupby(ind[j], sort=False).first())
+        pools["live"][t, (first + [x for x in j if x not in first])[:5]] = True
     G["pools"].update(pools)
     ts = np.array(panic.ep_dates(G["sig"], s0, n, HOLD))
     tr = ts < sp
     L = ["# 恐慌日买\"业绩改善 + 前期跌得多\"", "", f"区间 {sd[0].date()} ~ {sd[-1].date()}，训练期 2017–2022，验证期 2023 至今，恐慌 {tr.sum()} + {(~tr).sum()} 次。", "",
-         *__doc__.split("\n")[2:9], "", "## 一、选股有没有用（整篮子等权，每次平均，已扣 0.3%）", "",
+         *__doc__.split("\n")[2:10], "", "## 一、选股有没有用（整篮子等权，每次平均，已扣 0.3%）", "",
          "| 池子 | 训练期 | 赚钱次数 | 验证期 | 赚钱次数 | 最差 | 去掉最好一次（训 / 验） |", "| --- | --- | --- | --- | --- | --- | --- |"]
-    lab = {"none": "不排序，整个池子", "main": "**主方案：业绩改善 + 20/60 日跌幅**", "imp": "只看业绩改善", "drop": "只看跌幅", "nomine": "主方案，不排雷",
+    lab = {"none": "不排序，整个池子", "main": "**主方案：业绩改善 + 20/60 日跌幅**", "imp": "只看业绩改善", "drop": "只看跌幅", "nomine": "主方案，不排热度雷", "lossy": "主方案，不限制亏损", "live": "网页的挑法：每行业取一只，前 5 只",
            "blue": "主方案，含蓝筹", "top10": "主方案，取前 10", "top40": "主方案，取前 40", "size": "业绩改善 + 小市值，不排雷",
            "st": "主方案，把现在的 ST 股也放回去", "low": "净水回踩因子池（对照）"}
     B = {}
@@ -128,7 +142,8 @@ def main():
     V = {"主方案，5 只，拿 10 天": ("main", 10, None, None, "one"), "主方案，拿 5 天": ("main", 5, None, None, "one"),
          "主方案，拿 20 天": ("main", 20, None, None, "one"), "主方案，止损 5% 止盈 10%": ("main", 10, .05, .10, "one"),
          "主方案，止损 8% 止盈 16%，最多 20 天": ("main", 20, .08, .16, "one"), "主方案，只止盈 10%": ("main", 10, None, .10, "one"),
-         "主方案，不排雷": ("nomine", 10, None, None, "one"), "业绩改善 + 小市值，不排雷": ("size", 10, None, None, "one"),
+         "网页的挑法（固定 5 只，只有一条路径）": ("live", 10, None, None, "one"), "主方案，不限制亏损": ("lossy", 10, None, None, "one"),
+         "主方案，不排热度雷": ("nomine", 10, None, None, "one"), "业绩改善 + 小市值，不排雷": ("size", 10, None, None, "one"),
          "不排序，整个池子随机": ("none", 10, None, None, "one"), "净水因子池随机（上次的基准）": ("low", 10, None, None, "one")}
     L += ["", f"## 二、5 只小账户（随机挑股 {RUNS} 次，中位；括号是差运气 10%）", "",
           "| 做法 | 训练年化 | 验证年化 | 全程年化 | 最大回撤 | 赚钱次数（训 / 验） | 盈亏比 | 单笔胜率 | 单笔亏超 15% |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]

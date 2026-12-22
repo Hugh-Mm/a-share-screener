@@ -19,6 +19,7 @@
 
   <nav class="tabs" role="tablist">
     <button role="tab" data-tab="js" class="on">净水回踩</button>
+    <button role="tab" data-tab="duli">独立思考</button>
     <button role="tab" data-tab="anchor">压舱石</button>
     <button role="tab" data-tab="paper">纸上交易</button>
     <button role="tab" data-tab="turn">扭亏股</button>
@@ -67,12 +68,37 @@
       <details class="watch"><summary>因子池全部股票（按综合排名）</summary><div class="tbl-wrap"><table id="js-pool"></table></div></details>
     </section>
 
+    <!-- 独立思考 -->
+    <section id="tab-duli" class="tab">
+      <h2>独立思考</h2>
+      <p class="hint">大盘恐慌、大家不计价格卖出时，买<b>业绩在改善、但前期跌得多</b>的股票；平时空仓。和净水回踩完全分开（直接排除它的因子池）。</p>
+      <div class="note" id="dl-state"></div>
+      <div class="tiles" id="dl-tiles"></div>
+      <h3 id="dl-list-title">预备名单</h3>
+      <p class="hint" id="dl-list-hint"></p>
+      <div class="tbl-wrap"><table id="dl-cand"></table></div>
+      <h3>每天的跌停家数</h3>
+      <p class="hint">只数流动性够的非 ST 股票。达到虚线（<span id="dl-need"></span> 家）才出信号。</p>
+      <div class="legend" id="dl-legend"></div>
+      <div class="chart" id="dl-chart"></div>
+      <details class="watch"><summary>最近一年的信号日</summary><div class="tbl-wrap"><table id="dl-rounds"></table></div></details>
+      <details class="watch"><summary>完整规则和回测</summary>
+        <p class="hint"><b>买卖</b>：收盘确认跌停达到 50 家，第二天开盘买 5 只，每只占总资产 1/5，持有 10 个交易日后卖出；不设止损止盈；一轮卖完才开下一轮。</p>
+        <p class="hint"><b>选股池</b>：非 ST、上市满 120 天、20 日均成交额 ≥ 3000 万、流通市值 20~500 亿；不含创业板、银行、煤炭、公用事业、交通运输、石油石化，不含净水回踩因子池。</p>
+        <p class="hint"><b>排雷</b>：近 5 天有涨停、近 20 天有跌停，以及 20 日波动、单日最大涨幅、换手率各最高 20% 的剔除；连续 2 季以上扣非亏损、近 4 季合计亏损的也剔除。</p>
+        <p class="hint"><b>打分</b>：扣非同比增量 ÷ 市值、20 日跌幅、60 日跌幅，三项等权，取前 20 名；再按名次每个行业取一只，买前 5 只。</p>
+        <p class="hint"><b>回测</b>（2017–2026，5 只，已扣成本）：按这里的挑法年化约 +12.8%（训练期 +11.4%，验证期 +14.9%），最大回撤约 −27%；如果从前 20 名里随机挑 5 只，中位约 +16.3%。约三分之二的次数赚钱。
+          <b>要打折看</b>：十年只有 53 次信号，规则又是从约 3760 种组合里挑出来的，所以先做纸上交易。详见
+          <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/panic_value.md">核对报告</a>、<a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/combo_search.md">排列组合测试</a>。</p>
+      </details>
+    </section>
+
     <!-- 纸上交易 -->
     <section id="tab-paper" class="tab">
       <h2>纸上交易</h2>
       <p class="hint">每个池子一个模拟账户，起始资金各 <span id="pp-cap"></span> 元，每天收盘结算：收盘决定，<b>第二天开盘成交</b>；开盘涨停买不进、一字跌停卖不出；100 股取整；
         佣金、印花税、滑点都已扣除；收益按复权价计算，分红不会被算成亏损。
-        <b>净水回踩、A、B、C</b> 用同一套规则（最多 5 只，涨到 +20% 或满 12 周卖，不设止损），方便直接比较；<b>压舱石</b>跟随它自己的每周调仓。</p>
+        <b>净水回踩、A、B、C</b> 用同一套规则（最多 5 只，涨到 +20% 或满 12 周卖，不设止损），方便直接比较；<b>压舱石</b>跟随它自己的每周调仓；<b>独立思考</b>只在恐慌日买，持有 10 个交易日，平时空仓。</p>
       <p class="hint">盈亏原因：把每笔收益拆成"大盘（沪深300）"、"行业相对大盘"、"个股相对行业"三段，写出影响最大的一段；持有期间如有偏负面的业绩预告、单日跌超 5%，也会标出。</p>
       <div class="tbl-wrap"><table id="pp-sum"></table></div>
       <div class="legend" id="pp-legend"></div>

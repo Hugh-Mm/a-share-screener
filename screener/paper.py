@@ -6,6 +6,8 @@
   成本：佣金、印花税、滑点同 config.backtest
   收益按后复权价计算（分红送股不会被当成亏损）
 净水回踩 / A / B / C：最多 slots 只，每只 = 总资产 ÷ slots；收盘涨幅 ≥ take_profit 或持有满 max_days 个交易日卖出；不设止损
+独立思考（round: true）：恐慌日才买，一轮全部卖完才开下一轮；持有满 max_days 个交易日卖出，不止盈；
+  单子里前 slots 只是正选，后面的是替补（正选开盘买不进时按顺序补上）
 压舱石：跟随压舱石的持仓名单，调仓时卖出被剔除的、买入新进的，每只 = 总资产 ÷ 20
 
 盈亏原因：把每笔收益拆成"大盘（沪深300）+ 行业相对大盘 + 个股相对行业"三段，取影响最大的一段；
@@ -221,7 +223,7 @@ def decide(state: dict, day: str, lists: dict, anchor_lists: dict, qi: pd.DataFr
             cands = [c for c in target if c not in held]
             note = f"{b['name']}调仓买入"
         else:
-            tp, md = b["take_profit"], b["max_days"]
+            tp, md = b.get("take_profit"), b["max_days"]
             for c, p in held.items():
                 if c in selling:
                     continue
@@ -231,27 +233,37 @@ def decide(state: dict, day: str, lists: dict, anchor_lists: dict, qi: pd.DataFr
                     px, fv = p["last_px"], p["last_fac"]
                 r = px * fv / (p["buy_open"] * p["buy_fac"]) - 1
                 days = _held_days(p["buy_date"], day, trade_days)
-                if r >= tp:
+                if tp is not None and r >= tp:
                     book["pending_sells"].append({"code": c, "decided": day, "kind": "止盈",
                                                   "reason": f"止盈：收盘涨幅 {r * 100:+.1f}% ≥ +{tp * 100:.0f}%"})
                 elif days >= md:
                     book["pending_sells"].append({"code": c, "decided": day, "kind": "到期",
-                                                  "reason": f"到期：已持有 {days} 个交易日（满 12 周），收盘涨幅 {r * 100:+.1f}%"})
+                                                  "reason": f"到期：已持有 {days} 个交易日（上限 {md} 天），收盘涨幅 {r * 100:+.1f}%"})
             slots = b["slots"]
             cands = [c for c in lists.get(b["source"], []) if c not in held]
             note = f"{b['name']}信号"
         selling = {o["code"] for o in book["pending_sells"]}
         free = slots - (len(held) - len([c for c in held if c in selling]))
+        backup = 0
+        if b.get("round"):
+            if any(c not in selling for c in held):      # 这一轮还没卖完，不加仓
+                cands = []
+            backup = max(len(cands) - free, 0)
         book["pending_buys"] = []
         for c in cands:
-            if free <= 0:
+            if free + backup <= 0:
                 break
             if c in selling:
                 continue
+            spare = free <= 0
             book["pending_buys"].append({"code": c, "name": names.get(c, ""), "industry": ind_map.get(c, ""),
                                          "signal_date": day, "signal_px": _f(qi["price"].get(c)) if c in qi.index else None,
-                                         "note": note})
-            free -= 1
+                                         "note": note + ("（替补：前面的买不进才买）" if spare else ""),
+                                         "backup": spare})
+            if spare:
+                backup -= 1
+            else:
+                free -= 1
     if only is None:
         state["decided"] = day
 

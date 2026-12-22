@@ -23,7 +23,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from screener import anchor, fundpanel, jingshui, paper, site_data, sources, store, strategy  # noqa: E402
+from screener import anchor, duli, fundpanel, jingshui, paper, site_data, sources, store, strategy  # noqa: E402
 
 REPORTS = ROOT / "reports"
 
@@ -484,6 +484,25 @@ def main() -> int:
     except Exception as e:
         print("净水回踩计算失败：", e)
 
+    # ---- 独立思考（大盘恐慌时买"业绩改善 + 前期跌得多"的股票）
+    dl_out, dl_buy = None, []
+    try:
+        dl = duli.scan(w, qfq, fund, names, inp.index, ind_map, cfg)
+        J2 = cfg["duli"]
+        dl_buy = dl["order"] if dl["signal"] else []
+        pick = set(dl["order"][:J2["buy"]])
+        dl_out = paper.clean({
+            "name": J2["name"], "ndt": dl["ndt"], "need": dl["need"], "signal": dl["signal"], "buy_n": J2["buy"],
+            "hold_days": J2["hold_days"], "universe": dl["universe"], "eligible": dl["eligible"], "series": dl["series"],
+            "rounds": [{"date": f"{d:%Y-%m-%d}", "ndt": dict(dl["series"])[f"{d:%Y-%m-%d}"]} for d in dl["rounds"]],
+            "cand": [{"code": c, "rank": int(r["rank"]), "order": dl["order"].index(c) + 1, "pick": c in pick,
+                      "score": float(r["score"]), "imp": float(r["imp"]), "dedt": float(r["dedt"]) / 1e8,
+                      "yoy": float(r["yoy"]) / 1e8, "period": f"{r['period']:%Y-%m-%d}" if r["period"] == r["period"] else None,
+                      "d20": float(r["d20"]), "d60": float(r["d60"]), "fmv": float(r["fmv"]) / 1e8, "pe": float(r["pe"])}
+                     for c, r in dl["cand"].iterrows()]})
+    except Exception as e:
+        print("独立思考计算失败：", e)
+
     # ---- 纸上交易：收盘结算，记录每个池子的盈亏
     paper_out = None
     try:
@@ -494,7 +513,7 @@ def main() -> int:
         if mode == "close" and not args.no_save:
             paper.ensure_books(st, cfg, day, float(idx_close.iloc[-1]))
             paper.settle(st, day, qi, fac_now, cfg, ctx)
-            lists = {"jingshui": js_buy, **{k: [r["代码"] for r in rows] for k, (rows, _) in strat_rows.items()}}
+            lists = {"jingshui": js_buy, "duli": dl_buy, **{k: [r["代码"] for r in rows] for k, (rows, _) in strat_rows.items()}}
             paper.decide(st, day, lists, anchor_lists, qi, fac_now, cfg, ctx)
             paper.save(st)
         if st.get("books"):
@@ -510,7 +529,7 @@ def main() -> int:
                         mkt_series=strategy.market_state(idx_close, cfg["market"]["weekly_ma"]), mchg=mchg,
                         flows=flows, buy_codes=buy_codes, watch_codes=watch_codes, notes=notes, mlabel=mlabel,
                         cfg=cfg, fund=fund, extras=extras, finfo=finfo, turn_codes=turn_codes, fc_codes=fc_codes,
-                        strat=strat, anchor=anchor_out, jingshui=js_out, paper=paper_out,
+                        strat=strat, anchor=anchor_out, jingshui=js_out, duli=dl_out, paper=paper_out,
                         indices=indices)
     except Exception as e:
         print("仪表盘数据生成失败：", e)
@@ -577,6 +596,14 @@ def main() -> int:
         lines += [f"## 净水回踩：买入信号 {len(jr)} 只，观察 {len(js_watch)} 只", "",
                   f"因子池（低波动 + 低换手 + 低 PB 前 {js_out['pool_pct']:.0%}）{js_out['pool_size']} 只里的完整版新版 A 信号。"
                   "第二天开盘买，收盘涨到 +20% 或满 12 周卖出。", "", md_table(jr)]
+    if dl_out:
+        dr = [{"顺序": x["order"], "代码": x["code"], "名称": names.get(x["code"], ""), "行业": ind_map.get(x["code"], "-"),
+               "现价": fmt(qi.at[x["code"], "price"]) if x["code"] in qi.index else "-",
+               "单季扣非(亿)": fmt(x["dedt"]), "同比增量(亿)": fmt(x["yoy"]), "20日涨幅": fmt(x["d20"], 1, True),
+               "60日涨幅": fmt(x["d60"], 1, True)} for x in sorted(dl_out["cand"], key=lambda x: x["order"])]
+        head = (f"**出信号：明天开盘买前 {dl_out['buy_n']} 只**（正在持有上一轮时不加仓），持有 {dl_out['hold_days']} 个交易日。"
+                if dl_out["signal"] else f"没有信号，不买。下面是预备名单，跌停达到 {dl_out['need']} 家才买前 {dl_out['buy_n']} 只。")
+        lines += [f"## 独立思考：今天跌停 {dl_out['ndt']} 家 / 需要 {dl_out['need']} 家", "", head, "", md_table(dr)]
     if paper_out:
         pr = [{"账户": b["name"], "开始": b["start"], "总收益": fmt(b["ret"], 2, True),
                "同期沪深300": fmt(b["idx_ret"], 2, True), "已实现盈亏": fmt(b["realized"], 0),

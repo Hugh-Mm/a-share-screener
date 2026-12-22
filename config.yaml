@@ -125,12 +125,29 @@ jingshui:
   min_float_mv: 1.0e+9     #         流通市值 ≥ 10 亿
   loss_quarters: 4         #         排除连续 4 季扣非亏损
 
+# 独立思考：大盘恐慌（跌停 ≥ 50 家）后买"业绩改善 + 前期跌得多"的股票，平时空仓。见 screener/duli.py
+duli:
+  name: 独立思考
+  panic_min: 50            # 股票池跌停家数达到这个数，当天收盘出信号
+  hold_days: 10            # 持有 10 个交易日（含买入日）
+  top: 20                  # 候选名单取前 20 名
+  buy: 5                   # 买其中 5 只
+  min_days: 120            # 上市满 120 个交易日
+  min_amount: 3.0e+7       # 20 日均成交额 ≥ 3000 万
+  count_min_float_mv: 1.0e+9   # 数跌停用：流通市值 ≥ 10 亿
+  min_float_mv: 2.0e+9     # 选股用：流通市值 20 亿 ~ 500 亿
+  max_float_mv: 5.0e+10
+  exclude_industries: [银行, 煤炭, 公用事业, 交通运输, 石油石化]
+  loss_quarters: 2         # 连续 ≥ 2 季扣非亏损的剔除；近 4 季净利润合计亏损的也剔除
+  hot_top: 0.80            # 波动、单日最大涨幅、换手排在最高 20% 的剔除
+
 # 纸上交易：每个池子一个模拟账户，每天收盘结算。状态在 data/portfolio/paper.json
 # 统一规则：收盘决定，第二天开盘成交；开盘涨停买不进、一字跌停卖不出；100 股取整；成本同 backtest
 paper:
   capital: 1000000         # 每个账户起始资金（元）
   books:
     JS: {name: 净水回踩, source: jingshui, slots: 5, take_profit: 0.20, max_days: 60}
+    DL: {name: 独立思考, source: duli, slots: 5, take_profit: null, max_days: 10, round: true}   # 恐慌日才买；一轮卖完才开下一轮
     AN: {name: 压舱石, source: anchor}                       # 跟随压舱石每周调仓，等权 20 只
     AS: {name: 压舱石小资金版, source: anchor_small, slots: 5, keep_rank: 15}   # 跟随小资金版，等权 5 只
     A:  {name: A 趋势回调, source: A, slots: 5, take_profit: 0.20, max_days: 60}    # A/B/C 用和净水回踩相同的买卖规则做对照

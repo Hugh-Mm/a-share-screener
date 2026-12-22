@@ -17,7 +17,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from screener import anchor, fundpanel, jingshui, paper, sources, store, strategy  # noqa: E402
+from screener import anchor, duli, fundpanel, jingshui, paper, sources, store, strategy  # noqa: E402
 
 
 def main() -> int:
@@ -64,7 +64,9 @@ def main() -> int:
 
     pl = jingshui.pool(w, qfq, fund, res, names, cfg)
     js_buy, _ = jingshui.signals(res, pl, cfg, exclude=bad)
-    lists = {"jingshui": js_buy}
+    dl = duli.scan(w, qfq, fund, names, pl.index[pl["in_pool"]], ind_map, cfg)
+    print(f"独立思考：跌停 {dl['ndt']} 家 / 需要 {dl['need']} 家，候选 {len(dl['cand'])} 只")
+    lists = {"jingshui": js_buy, "duli": dl["order"] if dl["signal"] else []}
     for k in ("A", "B", "C"):
         bk = f"buy_{k}"
         if bk not in res:
