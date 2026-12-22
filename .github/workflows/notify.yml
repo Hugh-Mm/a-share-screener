@@ -1,0 +1,35 @@
+name: 每日清单提醒
+
+on:
+  workflow_run:
+    workflows: ["每小时选股"]
+    types: [completed]
+  schedule:
+    - cron: "40 8 * * 1-5"   # 北京 16:40：检查当天收盘数据有没有更新
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "发一条测试提醒"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: notify
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - run: python3 scripts/notify.py ${{ inputs.test && '--test' || '' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
