@@ -240,12 +240,31 @@
     if (!P || !P.books || !P.books.length) { $("#pp-sum").innerHTML = '<tr><td class="empty">还没有纸上交易数据。</td></tr>'; return; }
     $("#pp-cap").textContent = money(P.capital);
     const ord = ["MX", "JS", "DL", "AN"];           // 组合和主策略排前面
-    P.books.sort((x, y) => (ord.indexOf(x.key) + 1 || 9) - (ord.indexOf(y.key) + 1 || 9));
+    P.books.sort((x, y) => (ord.indexOf(base(x.key)) + 1 || 9) - (ord.indexOf(base(y.key)) + 1 || 9));
+    $("#pp-group").hidden = !P.books.some((b) => b.group === "small");
+    $$("#pp-group button").forEach((b) => { b.onclick = () => paperGroup(b.dataset.g); });
+    paperGroup("big");
+  }
+  const base = (k) => k.replace(/^S\./, "");         // 2 万元账户的键 = S. + 原账户的键
+  function paperGroup(g) {
+    const P = D.paper, sm = g === "small", books = P.books.filter((b) => (b.group || "big") === g), S2 = P.small || {};
+    $$("#pp-group button").forEach((b) => {
+      const on = b.dataset.g === g;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-selected", on);
+      b.tabIndex = on ? 0 : -1;
+    });
+    $("#pp-small-note").hidden = !sm;
+    $("#pp-sum")._sort = null;
+    const bt = (r, i) => ((S2.bt || {})[base(r.key)] || [])[i];
+    const twin = (r) => (P.books.find((b) => b.key === base(r.key)) || {}).ret;
     const topCause = (b) => { const e = Object.entries(b.loss_causes || {}).sort((a, c) => c[1] - a[1]); return e.length ? `${e[0][0]}（${e[0][1]} 笔）` : "-"; };
     table($("#pp-sum"), [
       { k: "name", t: "账户", left: true }, { k: "start", t: "开始" },
       { k: "equity", t: "总资产", f: (r) => money(r.equity) },
       { k: "ret", t: "总收益", f: (r) => pct(r.ret), cls: (r) => updn(r.ret) },
+      ...(sm ? [{ k: "twin", t: "100 万账户收益", tip: "同一种规则，100 万元账户的总收益", f: (r) => pct(twin(r)), cls: (r) => updn(twin(r)), sv: twin },
+        { k: "fees", t: "已付手续费", tip: "佣金（每笔最低 5 元）+ 印花税", f: (r) => money(r.fees) }] : []),
       { k: "idx_ret", t: "同期沪深300", f: (r) => pct(r.idx_ret), cls: (r) => updn(r.idx_ret) },
       { k: "ex", t: "超额", f: (r) => pct(r.ret - r.idx_ret), cls: (r) => updn(r.ret - r.idx_ret), sv: (r) => r.ret - r.idx_ret },
       { k: "mdd", t: "最大回撤", f: (r) => pct(r.mdd, 1) },
@@ -257,14 +276,21 @@
       { k: "avg_win", t: "平均盈利", f: (r) => pct(r.avg_win, 1), cls: (r) => updn(r.avg_win) },
       { k: "avg_loss", t: "平均亏损", f: (r) => pct(r.avg_loss, 1), cls: (r) => updn(r.avg_loss) },
       { k: "cause", t: "最常见亏损原因", left: true, f: topCause },
-    ], P.books);
+    ], books);
+    if (sm) {
+      table($("#pp-bt"), [{ k: "name", t: "规则", left: true },
+        { k: "a", t: "2 万年化", f: (r) => pct(bt(r, 0), 1), cls: (r) => updn(bt(r, 0)), sv: (r) => bt(r, 0) },
+        { k: "c", t: "100 万年化", f: (r) => pct(bt(r, 2), 1), cls: (r) => updn(bt(r, 2)), sv: (r) => bt(r, 2) },
+        { k: "d", t: "相差（百分点）", f: (r) => num((bt(r, 0) - bt(r, 2)) * 100, 1), sv: (r) => bt(r, 0) - bt(r, 2) },
+        { k: "b", t: "2 万最大回撤", f: (r) => pct(bt(r, 1), 0), sv: (r) => bt(r, 1) }], books);
+    }
     const ch = mkChart($("#pp-chart"));
-    const items = P.books.map((b) => {
-      const sr = line(ch, css(PCOL[b.key] || "--text-secondary"), PDOT[b.key] ? { lineStyle: 1 } : {});
+    const items = books.map((b) => {
+      const sr = line(ch, css(PCOL[base(b.key)] || "--text-secondary"), PDOT[b.key] ? { lineStyle: 1 } : {});
       sr.setData(b.nav.map(([t, v]) => ({ time: t, value: v })));
-      return { name: b.name, s: sr, color: css(PCOL[b.key] || "--text-secondary"), dot: PDOT[b.key] };
+      return { name: b.name, s: sr, color: css(PCOL[base(b.key)] || "--text-secondary"), dot: PDOT[b.key] };
     });
-    const ib = P.books.find((b) => b.idx && b.idx.length) || P.books[0];
+    const ib = books.find((b) => b.idx && b.idx.length) || books[0];
     if (ib.idx && ib.idx.length) {
       const sr = line(ch, css("--text-secondary"), { lineStyle: 2 });
       sr.setData(ib.idx.map(([t, v]) => ({ time: t, value: v })));
@@ -272,9 +298,9 @@
     }
     legend($("#pp-legend"), items, ch, (v) => num(v, 4));
     ch.timeScale().fitContent();
-    $("#pp-pick").innerHTML = P.books.map((b) => `<option value="${b.key}">${esc(b.name)}</option>`).join("");
+    $("#pp-pick").innerHTML = books.map((b) => `<option value="${b.key}">${esc(b.name)}</option>`).join("");
     $("#pp-pick").onchange = () => paperBook($("#pp-pick").value);
-    paperBook(P.books[0].key);
+    paperBook(books[0].key);
   }
   function paperBook(key) {
     const b = D.paper.books.find((x) => x.key === key);
@@ -288,6 +314,7 @@
     ["pos", "closed", "causes", "orders", "skip", "parts"].forEach((id) => { $("#pp-" + id)._sort = null; });
     $("#pp-rule").textContent = "规则：" + rule + "。";
     $("#pp-combo").hidden = !combo;
+    $("#pp-combo-bt").hidden = b.group === "small";
     if (combo) table($("#pp-parts"), [{ k: "name", t: "策略", left: true }, { k: "equity", t: "资金", f: (r) => money(r.equity) },
       { k: "weight", t: "占比", f: (r) => pct(r.weight, 1, false) }, { k: "ret", t: "收益", f: (r) => pct(r.ret), cls: (r) => updn(r.ret) },
       { k: "cash", t: "其中现金", f: (r) => money(r.cash) }, { k: "n", t: "持仓", f: (r) => `${r.n}/${r.slots}` },
@@ -900,7 +927,7 @@
     history.replaceState(null, "", "#" + name);
   }
   $$(".tabs button").forEach((b) => { b.onclick = () => switchTab(lastOf[b.dataset.group] || GROUPS[b.dataset.group][0]); });
-  $$(".seg button").forEach((b) => { b.onclick = () => switchTab(b.dataset.tab); });
+  $$(".seg [data-tab]").forEach((b) => { b.onclick = () => switchTab(b.dataset.tab); });
   $$("[role=tablist]").forEach((l) => l.addEventListener("keydown", (e) => {      // 左右方向键切换
     const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
     if (!d) return;

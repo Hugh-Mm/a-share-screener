@@ -608,8 +608,9 @@ def main() -> int:
         pr = [{"账户": b["name"], "开始": b["start"], "总收益": fmt(b["ret"], 2, True),
                "同期沪深300": fmt(b["idx_ret"], 2, True), "已实现盈亏": fmt(b["realized"], 0),
                "浮动盈亏": fmt(b["unrealized"], 0), "持仓": len(b["positions"]), "已平仓": b["n_closed"],
-               "胜率": fmt(b["win_rate"], 0, True)} for b in paper_out["books"]]
-        lines += ["## 纸上交易", "", md_table(pr)]
+               "胜率": fmt(b["win_rate"], 0, True), "_g": b["group"]} for b in paper_out["books"]]
+        for g, t in (("big", "## 纸上交易（每个账户 100 万）"), ("small", "## 纸上交易（每个账户 2 万）")):
+            lines += [t, "", md_table([{k: v for k, v in r.items() if k != "_g"} for r in pr if r["_g"] == g])]
     turn_rows = []
     for c in dict.fromkeys(turn_codes + fc_codes):
         fi = finfo.loc[c] if c in finfo.index else {}

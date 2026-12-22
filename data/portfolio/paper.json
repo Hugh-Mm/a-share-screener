@@ -284,6 +284,280 @@
      0.0
     ]
    ]
+  },
+  "S.JS": {
+   "name": "静水回踩",
+   "start": "2026-12-22",
+   "idx_start": 3956.55,
+   "cash": 20000.0,
+   "capital": 20000.0,
+   "positions": [],
+   "pending_buys": [
+    {
+     "code": "sh600016",
+     "name": "民生银行",
+     "industry": "银行",
+     "signal_date": "2026-12-22",
+     "signal_px": 3.48,
+     "note": "静水回踩信号",
+     "backup": false
+    },
+    {
+     "code": "sh601288",
+     "name": "农业银行",
+     "industry": "银行",
+     "signal_date": "2026-12-22",
+     "signal_px": 7.419999999999999,
+     "note": "静水回踩信号",
+     "backup": false
+    },
+    {
+     "code": "sz001979",
+     "name": "招商蛇口",
+     "industry": "房地产",
+     "signal_date": "2026-12-22",
+     "signal_px": 7.95,
+     "note": "静水回踩信号",
+     "backup": false
+    }
+   ],
+   "pending_sells": [],
+   "closed": [],
+   "skipped": [],
+   "nav": [
+    [
+     "2026-12-22",
+     1.0,
+     0.0
+    ]
+   ]
+  },
+  "S.DL": {
+   "name": "独立思考",
+   "start": "2026-12-22",
+   "idx_start": 3956.55,
+   "cash": 20000.0,
+   "capital": 20000.0,
+   "positions": [],
+   "pending_buys": [],
+   "pending_sells": [],
+   "closed": [],
+   "skipped": [],
+   "nav": [
+    [
+     "2026-12-22",
+     1.0,
+     0.0
+    ]
+   ]
+  },
+  "S.AN": {
+   "name": "压舱石",
+   "start": "2026-12-22",
+   "idx_start": 3956.55,
+   "cash": 20000.0,
+   "capital": 20000.0,
+   "positions": [],
+   "pending_buys": [
+    {
+     "code": "sz001289",
+     "name": "龙源电力",
+     "industry": "公用事业",
+     "signal_date": "2026-12-22",
+     "signal_px": 13.85,
+     "note": "压舱石调仓买入",
+     "backup": false
+    },
+    {
+     "code": "sh601857",
+     "name": "中国石油",
+     "industry": "石油石化",
+     "signal_date": "2026-12-22",
+     "signal_px": 12.570000000000002,
+     "note": "压舱石调仓买入",
+     "backup": false
+    },
+    {
+     "code": "sh601288",
+     "name": "农业银行",
+     "industry": "银行",
+     "signal_date": "2026-12-22",
+     "signal_px": 7.419999999999999,
+     "note": "压舱石调仓买入",
+     "backup": false
+    }
+   ],
+   "pending_sells": [],
+   "closed": [],
+   "skipped": [],
+   "nav": [
+    [
+     "2026-12-22",
+     1.0,
+     0.0
+    ]
+   ]
+  },
+  "S.A": {
+   "name": "A 低波回调",
+   "start": "2026-12-22",
+   "idx_start": 3956.55,
+   "cash": 20000.0,
+   "capital": 20000.0,
+   "positions": [],
+   "pending_buys": [],
+   "pending_sells": [],
+   "closed": [],
+   "skipped": [],
+   "nav": [
+    [
+     "2026-12-22",
+     1.0,
+     0.0
+    ]
+   ]
+  },
+  "S.B": {
+   "name": "B 调整转阳",
+   "start": "2026-12-22",
+   "idx_start": 3956.55,
+   "cash": 20000.0,
+   "capital": 20000.0,
+   "positions": [],
+   "pending_buys": [],
+   "pending_sells": [],
+   "closed": [],
+   "skipped": [],
+   "nav": [
+    [
+     "2026-12-22",
+     1.0,
+     0.0
+    ]
+   ]
+  },
+  "S.C": {
+   "name": "C 横盘放量",
+   "start": "2026-12-22",
+   "idx_start": 3956.55,
+   "cash": 20000.0,
+   "capital": 20000.0,
+   "positions": [],
+   "pending_buys": [],
+   "pending_sells": [],
+   "closed": [],
+   "skipped": [],
+   "nav": [
+    [
+     "2026-12-22",
+     1.0,
+     0.0
+    ]
+   ]
+  },
+  "S.MX.JS": {
+   "name": "静水回踩",
+   "start": "2026-12-22",
+   "idx_start": 3956.55,
+   "cash": 6666.666666666667,
+   "capital": 6666.666666666667,
+   "positions": [],
+   "pending_buys": [
+    {
+     "code": "sh600016",
+     "name": "民生银行",
+     "industry": "银行",
+     "signal_date": "2026-12-22",
+     "signal_px": 3.48,
+     "note": "静水回踩信号",
+     "backup": false
+    },
+    {
+     "code": "sh601288",
+     "name": "农业银行",
+     "industry": "银行",
+     "signal_date": "2026-12-22",
+     "signal_px": 7.419999999999999,
+     "note": "静水回踩信号",
+     "backup": false
+    },
+    {
+     "code": "sz001979",
+     "name": "招商蛇口",
+     "industry": "房地产",
+     "signal_date": "2026-12-22",
+     "signal_px": 7.95,
+     "note": "静水回踩信号",
+     "backup": false
+    }
+   ],
+   "pending_sells": [],
+   "closed": [],
+   "skipped": [],
+   "nav": [
+    [
+     "2026-12-22",
+     1.0,
+     0.0
+    ]
+   ]
+  },
+  "S.MX.DL": {
+   "name": "独立思考",
+   "start": "2026-12-22",
+   "idx_start": 3956.55,
+   "cash": 6666.666666666667,
+   "capital": 6666.666666666667,
+   "positions": [],
+   "pending_buys": [],
+   "pending_sells": [],
+   "closed": [],
+   "skipped": [],
+   "nav": [
+    [
+     "2026-12-22",
+     1.0,
+     0.0
+    ]
+   ]
+  },
+  "S.MX.AN": {
+   "name": "压舱石",
+   "start": "2026-12-22",
+   "idx_start": 3956.55,
+   "cash": 6666.666666666667,
+   "capital": 6666.666666666667,
+   "positions": [],
+   "pending_buys": [
+    {
+     "code": "sz001289",
+     "name": "龙源电力",
+     "industry": "公用事业",
+     "signal_date": "2026-12-22",
+     "signal_px": 13.85,
+     "note": "压舱石调仓买入",
+     "backup": false
+    },
+    {
+     "code": "sh601857",
+     "name": "中国石油",
+     "industry": "石油石化",
+     "signal_date": "2026-12-22",
+     "signal_px": 12.570000000000002,
+     "note": "压舱石调仓买入",
+     "backup": false
+    }
+   ],
+   "pending_sells": [],
+   "closed": [],
+   "skipped": [],
+   "nav": [
+    [
+     "2026-12-22",
+     1.0,
+     0.0
+    ]
+   ]
   }
  },
  "settled": "2026-12-22",
@@ -293,6 +567,21 @@
    "start": "2026-12-22",
    "idx_start": 3956.55,
    "capital": 1000000.0,
+   "rebalanced": "2026-12-22",
+   "transfers": [],
+   "nav": [
+    [
+     "2026-12-22",
+     1.0,
+     0.0
+    ]
+   ],
+   "name": "三策略组合"
+  },
+  "S.MX": {
+   "start": "2026-12-22",
+   "idx_start": 3956.55,
+   "capital": 20000.0,
    "rebalanced": "2026-12-22",
    "transfers": [],
    "nav": [

@@ -11,6 +11,8 @@
 压舱石：跟随压舱石的持仓名单，调仓时卖出被剔除的、买入新进的，等权
 组合账户（config 的 paper.combos）：起始资金平分成几份，每份是一个子账户（键名如 MX.JS），各自按对应策略的规则下单，合起来算净值；
   每 rebalance_months 个月拉平一次：只在子账户之间转现金，不为此卖股票，转不够的等有现金了再转（最多等 90 天）
+小账户（config 的 paper.small，键名前加 S.，如 S.JS、S.MX.JS）：同样的规则、2 万元起始资金，另外加上小资金的限制：
+  佣金每笔最低 5 元；只买主板；一手超过每只的额度就换下一只
 
 盈亏原因：把每笔收益拆成"大盘（沪深300）+ 行业相对大盘 + 个股相对行业"三段，取影响最大的一段；
 另外标出持有期间的业绩预告（偏负面）和单日大跌。
@@ -79,13 +81,60 @@ def _ok(x) -> bool:
     return isinstance(x, (int, float)) and math.isfinite(x)
 
 
+def combos_cfg(cfg: dict) -> dict:
+    """全部组合账户（含 2 万元的）：{键: {name, parts, rebalance_months, capital, slots, flags}}。"""
+    P = cfg["paper"]
+    sm = P.get("small") or {}
+    out = {k: {**c, "capital": float(P["capital"]), "slots": {}, "flags": {}} for k, c in (P.get("combos") or {}).items()}
+    for k, slots in (sm.get("combos") or {}).items():
+        out["S." + k] = {**P["combos"][k], "capital": float(sm["capital"]), "slots": slots, "flags": _small_flags(sm)}
+    return out
+
+
+def _small_flags(sm: dict) -> dict:
+    return {"small": True, **{k: sm.get(k) for k in ("min_fee", "main_only", "afford")}}
+
+
 def books_cfg(cfg: dict) -> dict:
-    """全部账户的规则：单策略账户 + 组合的子账户（带 combo 字段）。"""
+    """全部账户的规则：单策略账户 + 组合的子账户（带 combo 字段）+ 2 万元小账户（带 small 字段）。"""
     P = cfg["paper"]
     out = dict(P["books"])
-    for ck, c in (P.get("combos") or {}).items():
+    sm = P.get("small") or {}
+    for k in sm.get("books") or []:
+        out["S." + k] = {**P["books"][k], **_small_flags(sm), "capital": float(sm["capital"])}
+    for ck, c in combos_cfg(cfg).items():
         for p in c["parts"]:
-            out[f"{ck}.{p}"] = {**P["books"][p], "combo": ck, "part": p, "capital": P["capital"] / len(c["parts"])}
+            b = {**P["books"][p], **c["flags"], "combo": ck, "part": p, "capital": c["capital"] / len(c["parts"])}
+            if c["slots"].get(p):
+                b["slots"] = c["slots"][p]
+            out[f"{ck}.{p}"] = b
+    return out
+
+
+def no_right(code: str) -> str | None:
+    """小账户没有权限的板块。"""
+    if code.startswith(("sz300", "sz301", "sz302")):
+        return "创业板"
+    return "科创板" if code.startswith(("sh688", "sh689")) else None
+
+
+def _fit(cands: list, b: dict, book: dict, slots: int, free: int, qi: pd.DataFrame, fac: pd.Series, bc: dict, day: str, names) -> list:
+    """小账户：去掉没权限的、一手都买不起的，后面的往前补。排在前面却被去掉的记进"没成交的单子"。"""
+    if not cands or not (b.get("main_only") or b.get("afford")):
+        return cands
+    per = _equity(book, qi, fac) / slots
+    then = "先空着" if b["source"].startswith("anchor") else "换下一只"
+    seen = {x["code"] for x in book["skipped"][-10:]}          # 同一只不天天重复记
+    out = []
+    for c in cands:
+        px = _f(qi["price"].get(c)) if c in qi.index else float("nan")
+        lot = 100 * px * (1 + bc["slippage"] + 0.01) + (b.get("min_fee") or 0)          # 留 1% 给第二天高开
+        why = f"没有{no_right(c)}权限，{then}" if b.get("main_only") and no_right(c) else \
+            f"一手约 {100 * px:.0f} 元，超过每只的额度 {per:.0f} 元，{then}" if b.get("afford") and _ok(lot) and lot > per else None
+        if why is None:
+            out.append(c)
+        elif len(out) < free and c not in seen:
+            book["skipped"].append({"date": day, "code": c, "name": names.get(c, ""), "what": "买入", "why": why})
     return out
 
 
@@ -98,22 +147,19 @@ def ensure_books(state: dict, cfg: dict, day: str, idx_close: float) -> None:
                                  "capital": cap, "positions": [], "pending_buys": [],
                                  "pending_sells": [], "closed": [], "skipped": [], "nav": [[day, 1.0, 0.0]]}
         state["books"][k]["name"] = b["name"]
-    for ck, c in (P.get("combos") or {}).items():
-        x = state.setdefault("combos", {}).setdefault(ck, {"start": day, "idx_start": idx_close, "capital": float(P["capital"]),
+    for ck, c in combos_cfg(cfg).items():
+        x = state.setdefault("combos", {}).setdefault(ck, {"start": day, "idx_start": idx_close, "capital": c["capital"],
                                                             "rebalanced": day, "transfers": [], "nav": [[day, 1.0, 0.0]]})
         x["name"] = c["name"]
 
 
-def _combo_books(state: dict, cfg: dict, ck: str) -> dict:
-    return {p: state["books"][f"{ck}.{p}"] for p in cfg["paper"]["combos"][ck]["parts"]}
-
-
 def _settle_combos(state: dict, day: str, qi: pd.DataFrame, fac: pd.Series, cfg: dict) -> None:
     """记组合净值；到期时在子账户之间转现金拉平。"""
+    rules = combos_cfg(cfg)
     for ck, x in (state.get("combos") or {}).items():
-        if ck not in (cfg["paper"].get("combos") or {}):
+        if ck not in rules:
             continue
-        books = _combo_books(state, cfg, ck)
+        books = {p: state["books"][f"{ck}.{p}"] for p in rules[ck]["parts"]}
         eq = {p: _equity(b, qi, fac) for p, b in books.items()}
         total = sum(eq.values())
         row = [day, total / x["capital"], 1 - sum(b["cash"] for b in books.values()) / total if total > 0 else 0.0]
@@ -121,7 +167,7 @@ def _settle_combos(state: dict, day: str, qi: pd.DataFrame, fac: pd.Series, cfg:
             x["nav"][-1] = row
         else:
             x["nav"].append(row)
-        due = pd.Timestamp(x["rebalanced"]) + pd.DateOffset(months=cfg["paper"]["combos"][ck].get("rebalance_months") or 12)
+        due = pd.Timestamp(x["rebalanced"]) + pd.DateOffset(months=rules[ck].get("rebalance_months") or 12)
         if pd.Timestamp(day) < due:
             continue
         gap = {p: e - total / len(eq) for p, e in eq.items()}
@@ -168,6 +214,7 @@ def settle(state: dict, day: str, qi: pd.DataFrame, fac: pd.Series, cfg: dict, c
     rules = books_cfg(cfg)
     for key, book in state["books"].items():
         bcfg = rules.get(key, {})
+        mf = bcfg.get("min_fee") or 0
         slots = bcfg.get("slots") or cfg["anchor"]["hold"]
         prev_eq = book["nav"][-1][1] * book["capital"] if book["nav"] else book["cash"]
         # 1) 卖出
@@ -194,8 +241,9 @@ def settle(state: dict, day: str, qi: pd.DataFrame, fac: pd.Series, cfg: dict, c
             if not _ok(f_now):
                 f_now = pos["last_fac"]
             gross = pos["shares"] * op * (1 - slip) * f_now / pos["buy_fac"]
-            proceeds = gross * (1 - comm - stamp)
+            proceeds = gross * (1 - comm - stamp) if gross * comm >= mf else gross * (1 - stamp) - mf
             book["cash"] += proceeds
+            book["fees"] = book.get("fees", 0.0) + gross - proceeds
             book["positions"] = [p for p in book["positions"] if p["code"] != c]
             book["closed"].append(_close_trade(pos, day, op, proceeds, o, ctx))
         book["pending_sells"] = keep
@@ -217,14 +265,17 @@ def settle(state: dict, day: str, qi: pd.DataFrame, fac: pd.Series, cfg: dict, c
             if why is None:
                 px = op * (1 + slip)
                 per = min(equity / slots, book["cash"] / (1 + comm))
+                if mf:
+                    per = min(equity / slots, book["cash"]) - max(mf, per * comm)
                 sh = int(per / px // 100 * 100)
                 if sh <= 0:
                     why = "资金不足 100 股，放弃"
             if why:
                 book["skipped"].append({"date": day, "code": c, "name": o.get("name", ""), "what": "买入", "why": why})
                 continue
-            cost = sh * px * (1 + comm)
+            cost = sh * px * (1 + comm) if sh * px * comm >= mf else sh * px + mf
             book["cash"] -= cost
+            book["fees"] = book.get("fees", 0.0) + cost - sh * px
             f_now = _f(fac.get(c))
             book["positions"].append({
                 "code": c, "name": o.get("name", ""), "industry": o.get("industry", ""), "signal_date": o["signal_date"],
@@ -300,11 +351,10 @@ def decide(state: dict, day: str, lists: dict, anchor_lists: dict, qi: pd.DataFr
             note = f"{b['name']}信号"
         selling = {o["code"] for o in book["pending_sells"]}
         free = slots - (len(held) - len([c for c in held if c in selling]))
-        backup = 0
-        if b.get("round"):
-            if any(c not in selling for c in held):      # 这一轮还没卖完，不加仓
-                cands = []
-            backup = max(len(cands) - free, 0)
+        if b.get("round") and any(c not in selling for c in held):      # 这一轮还没卖完，不加仓
+            cands = []
+        cands = _fit(cands, b, book, slots, free, qi, fac, cfg["backtest"], day, names)
+        backup = max(len(cands) - free, 0) if b.get("round") else 0
         book["pending_buys"] = []
         for c in cands:
             if free + backup <= 0:
@@ -455,6 +505,7 @@ def _combo_out(ck: str, x: dict, subs: list, idx: pd.Series, today: str) -> dict
     return {"key": ck, "name": x["name"], "source": "combo", "slots": sum(o["slots"] for o, _ in subs), "start": x["start"], "capital": x["capital"],
             "equity": round(eq, 2), "cash": round(sum(o["cash"] for o, _ in subs), 2), "ret": eq / x["capital"] - 1,
             "idx_ret": float(idx.iloc[-1]) / x["idx_start"] - 1 if len(idx) and x.get("idx_start") else None,
+            "group": subs[0][0]["group"], "fees": round(sum(o["fees"] for o, _ in subs), 2),
             "mdd": float((v / np.maximum.accumulate(v) - 1).min()), "unrealized": round(sum(o["unrealized"] for o, _ in subs), 2),
             **_closed_stats(closed), "positions": pos, "pending_buys": join("pending_buys"), "pending_sells": join("pending_sells"),
             "skipped": sorted(join("skipped"), key=lambda r: r["date"], reverse=True)[:50],
@@ -500,6 +551,7 @@ def summary(state: dict, qi: pd.DataFrame, fac: pd.Series, cfg: dict, ctx: dict,
             "take_profit": b.get("take_profit"), "max_days": b.get("max_days"),
             "start": book["start"], "capital": cap, "equity": round(eq_now, 2), "cash": round(book["cash"], 2),
             "ret": eq_now / cap - 1, "idx_ret": idx_now / book["idx_start"] - 1 if book.get("idx_start") else None,
+            "group": "small" if b.get("small") else "big", "fees": round(book.get("fees", 0.0), 2),
             "mdd": mdd, "unrealized": round(unreal, 2), **_closed_stats(book["closed"]), "positions": pos_rows,
             "pending_buys": book["pending_buys"], "pending_sells": book["pending_sells"],
             "skipped": list(reversed(book["skipped"][-50:])),
@@ -513,5 +565,6 @@ def summary(state: dict, qi: pd.DataFrame, fac: pd.Series, cfg: dict, ctx: dict,
     for ck, x in (state.get("combos") or {}).items():
         if ck in parts:
             books.insert(0, _combo_out(ck, x, parts[ck], idx, today))
+    sm = cfg["paper"].get("small") or {}
     return clean({"books": books, "settled": state.get("settled"), "decided": state.get("decided"),
-                  "capital": cfg["paper"]["capital"]})
+                  "capital": cfg["paper"]["capital"], "small": {k: sm.get(k) for k in ("capital", "min_fee", "bt")}})
