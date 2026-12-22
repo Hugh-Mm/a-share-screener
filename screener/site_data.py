@@ -29,7 +29,7 @@ def _r(x, nd=2):
 
 def write(*, now, mode, w, res, qi, fac_now, ind_map, names, mkt_series, mchg, flows,
           buy_codes, watch_codes, notes, mlabel, cfg, fund=None, extras=None, finfo=None,
-          turn_codes=(), fc_codes=(), strat=None, anchor=None, jingshui=None, paper=None) -> Path:
+          turn_codes=(), fc_codes=(), strat=None, anchor=None, jingshui=None, paper=None, indices=None) -> Path:
     strat = strat or {}
     sets = {k: (set(b), set(wl)) for k, (b, wl) in strat.items()}
 
@@ -133,6 +133,7 @@ def write(*, now, mode, w, res, qi, fac_now, ind_map, names, mkt_series, mchg, f
     market = {
         "close": _r(ms["close"].iloc[-1]), "ma_w": _r(ms["ma_w"].iloc[-1]), "ok": bool(ms["ok"].iloc[-1]),
         "series": [[d.strftime("%Y-%m-%d"), _r(r["close"]), _r(r["ma_w"])] for d, r in ms.iterrows()],
+        "indices": indices or [],
     }
     out = {
         "time": now.strftime("%Y-%m-%d %H:%M"), "mode": mode, "date": last.strftime("%Y-%m-%d"),

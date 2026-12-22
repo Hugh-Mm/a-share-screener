@@ -275,9 +275,12 @@
   function renderHeader() {
     const m = D.market;
     $("#meta").textContent = `更新于 ${D.time}（${D.mode === "close" ? "收盘" : "盘中"}）· 数据日期 ${D.date} · 全市场 ${S.length} 只`;
-    $("#badges").innerHTML =
-      `<span class="badge"><span class="dot" style="background:${m.ok ? css("--up") : css("--down")}"></span>${m.ok ? "▲ " : "▼ "}` +
-      `大盘${m.ok ? "强势" : "弱势"}：沪深300 ${num(m.close)} ${m.ok ? "&gt;" : "&lt;"} 20周线 ${num(m.ma_w)}</span>`;
+    const idxs = m.indices && m.indices.length ? m.indices : [{ name: "沪深300", close: m.close, ma_w: m.ma_w, ok: m.ok }];
+    $("#badges").innerHTML = idxs.map((x) =>
+      `<span class="badge" title="20周均线 ${num(x.ma_w)}；只做参考">` +
+      `<span class="dot" style="background:${x.ok ? css("--up") : css("--down")}"></span>` +
+      `${esc(x.name)} ${num(x.close)}` + (isNum(x.chg) ? ` <span class="${updn(x.chg)}">${pct(x.chg)}</span>` : "") +
+      ` · ${x.ok ? "在" : "低于"}20周线</span>`).join(" ");
     $("#intraday-note").hidden = D.mode !== "intraday";
   }
 
@@ -701,14 +704,18 @@
     if (mktDone || !D) return;
     mktDone = true;
     const m = D.market;
-    $("#mkt-hint").textContent = `沪深300 ${num(m.close)}，20周均线 ${num(m.ma_w)}：${m.ok ? "强势，正常仓位。" : "弱势，建议降低仓位或不开新仓。"}`;
-    const ch = mkChart($("#mkt-chart"));
-    const a = line(ch, css("--series-1")), b = line(ch, css("--series-2"));
-    a.setData(m.series.map(([t, c]) => ({ time: t, value: c })));
-    b.setData(m.series.filter((x) => x[2] != null).map(([t, , v]) => ({ time: t, value: v })));
-    legend($("#mkt-legend"), [{ name: "沪深300", s: a, color: css("--series-1") }, { name: "20周均线", s: b, color: css("--series-2") }],
-      ch, (v) => num(v));
-    ch.timeScale().fitContent();
+    const idxs = m.indices && m.indices.length ? m.indices : [{ name: "沪深300", close: m.close, ma_w: m.ma_w, ok: m.ok, series: m.series }];
+    $("#mkt-hint").textContent = idxs.map((x) => `${x.name} ${num(x.close)}，${x.ok ? "在" : "低于"} 20 周线 ${num(x.ma_w)}`).join("；") + "。";
+    $("#mkt-charts").innerHTML = idxs.map((x, i) => `<h3>${esc(x.name)}</h3><div class="legend" id="mkt-legend-${i}"></div><div class="chart" id="mkt-chart-${i}"></div>`).join("");
+    idxs.forEach((x, i) => {
+      const ch = mkChart($("#mkt-chart-" + i));
+      const a = line(ch, css("--series-1")), b = line(ch, css("--series-2"));
+      a.setData(x.series.map(([t, c]) => ({ time: t, value: c })));
+      b.setData(x.series.filter((r) => r[2] != null).map(([t, , v]) => ({ time: t, value: v })));
+      legend($("#mkt-legend-" + i), [{ name: x.name, s: a, color: css("--series-1") }, { name: "20周均线", s: b, color: css("--series-2") }],
+        ch, (v) => num(v));
+      ch.timeScale().fitContent();
+    });
 
     const inds = D.industries;
     const max = Math.max(...inds.map((x) => Math.abs(x.ret20 || 0)), 0.01);

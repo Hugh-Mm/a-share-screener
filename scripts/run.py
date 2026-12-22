@@ -141,9 +141,10 @@ def main() -> int:
     holdings, capital = load_holdings()
     hold_codes = [h["code"] for h in holdings]
     index_code = cfg["market"]["index"]
+    show_codes = [x["quote"] for x in cfg["market"].get("show", []) if x["quote"] != index_code]
 
     codes = sorted(set(uni["code"]) | set(hold_codes))
-    q = sources.quotes(codes + [index_code])
+    q = sources.quotes(codes + [index_code] + show_codes)
     if q.empty:
         print("行情请求失败")
         return 1
@@ -155,7 +156,7 @@ def main() -> int:
                 break
             print("等待收盘行情…", flush=True)
             time.sleep(30)
-            q = sources.quotes(codes + [index_code])
+            q = sources.quotes(codes + [index_code] + show_codes)
     q_today = q[q["dt"].dt.normalize() == today]
     if len(q_today) < 0.5 * len(q):
         print(f"{today.date()} 不是交易日（行情日期不是今天），跳过")
@@ -219,6 +220,33 @@ def main() -> int:
     res = strategy.compute(w, names=names, factor=fac_now, idx_close=idx_close, cfg=cfg, ind_rank=ind_rank,
                            rs_rank=rsr, fund=fund)
     mkt = strategy.market_state(idx_close, cfg["market"]["weekly_ma"]).iloc[-1]
+
+    # 展示用的几个指数（上证指数、深证成指、沪深300）：历史取同花顺，今天用实时行情
+    indices = []
+    for x in cfg["market"].get("show", []):
+        try:
+            if x["quote"] == index_code:
+                s_ = idx_close.copy()
+            else:
+                h_ = sources.ths_kline(x["ths"], "00", (today - pd.Timedelta(days=900)).date().isoformat())
+                s_ = h_.set_index("date")["close"].astype(float)
+                s_.index = pd.to_datetime(s_.index)
+                s_ = s_[s_.index < today]
+                xq = q_today[q_today["code"] == x["quote"]]
+                if not xq.empty:
+                    s_.loc[today] = float(xq["price"].iloc[0])
+                s_ = s_.sort_index()
+            ms = strategy.market_state(s_, cfg["market"]["weekly_ma"]).tail(500)
+            xq = q[q["code"] == x["quote"]]
+            pc_ = float(xq["prev_close"].iloc[0]) if not xq.empty else float(ms["close"].iloc[-2])
+            indices.append({"name": x["name"], "code": x["quote"], "close": float(ms["close"].iloc[-1]),
+                            "ma_w": float(ms["ma_w"].iloc[-1]), "ok": bool(ms["ok"].iloc[-1]),
+                            "chg": float(ms["close"].iloc[-1]) / pc_ - 1 if pc_ else None,
+                            "series": [[d.strftime("%Y-%m-%d"), round(float(r["close"]), 2),
+                                        None if r["ma_w"] != r["ma_w"] else round(float(r["ma_w"]), 2)]
+                                       for d, r in ms.iterrows()]})
+        except Exception as e:
+            print(f"{x['name']} 指数获取失败：", e)
     last = w["close"].index[-1]
 
     def at(name, code):
@@ -482,15 +510,22 @@ def main() -> int:
                         mkt_series=strategy.market_state(idx_close, cfg["market"]["weekly_ma"]), mchg=mchg,
                         flows=flows, buy_codes=buy_codes, watch_codes=watch_codes, notes=notes, mlabel=mlabel,
                         cfg=cfg, fund=fund, extras=extras, finfo=finfo, turn_codes=turn_codes, fc_codes=fc_codes,
-                        strat=strat, anchor=anchor_out, jingshui=js_out, paper=paper_out)
+                        strat=strat, anchor=anchor_out, jingshui=js_out, paper=paper_out,
+                        indices=indices)
     except Exception as e:
         print("仪表盘数据生成失败：", e)
 
     # ---- 写报告
     label ="收盘" if mode == "close" else "盘中"
     lines = [f"# A股选股报告 {now:%Y-%m-%d %H:%M}（{label}）", ""]
-    lines.append(f"**大盘**：沪深300 {mkt['close']:.2f}，20周均线 {mkt['ma_w']:.2f}，"
-                 + ("**强势**（正常仓位）" if mkt["ok"] else "**弱势**（建议降低仓位或不开新仓）"))
+    if indices:
+        lines.append("**大盘**：" + "；".join(
+            f"{x['name']} {x['close']:.2f}（{(x['chg'] or 0) * 100:+.2f}%），{'在' if x['ok'] else '低于'} 20 周线 {x['ma_w']:.2f}"
+            for x in indices))
+    else:
+        lines.append(f"**大盘**：沪深300 {mkt['close']:.2f}，{'在' if mkt['ok'] else '低于'} 20 周线 {mkt['ma_w']:.2f}")
+    lines.append("")
+    lines.append("> 只做参考：回测显示在 20 周线下方之后，市场平均反而涨得更多，不作为降仓依据（reports/market_filter.md）。")
     lines.append("")
     if mode == "intraday":
         lines.append("> 盘中数据：今天的K线还没走完，信号到收盘可能变化。")

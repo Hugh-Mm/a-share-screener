@@ -3,7 +3,11 @@
 market:
   index: sh000300          # 大盘环境用沪深300
   weekly_ma: 20            # 指数在 20 周均线上方 = 强势
-  weak_action: warn        # 大盘弱势时：warn = 照常列出并提示降仓；block = 不出买入信号
+  weak_action: warn        # 大盘弱势时：warn = 照常列出（只做说明，不给降仓建议）；block = 不出买入信号
+  show:                    # 网页上同时展示的指数，只做参考，不参与买卖（回测见 reports/market_filter.md）
+    - {name: 上证指数, quote: sh000001, ths: zs_1A0001}
+    - {name: 深证成指, quote: sz399001, ths: zs_399001}
+    - {name: 沪深300, quote: sh000300, ths: zs_1B0300}
 
 filters:
   exclude_st: true
