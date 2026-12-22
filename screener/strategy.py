@@ -50,26 +50,6 @@ def industry_rank(ret20: pd.DataFrame, industry: pd.Series) -> pd.DataFrame:
     return out
 
 
-def apply_env(res: dict, idx_close: pd.Series, cfg: dict) -> dict:
-    """标准 A/B/C 的开仓环境（strategies.*.env：大盘强势、板块强势）。不满足的买入信号改放进观察名单。
-
-    只在实盘调用；compute() 仍输出不带环境条件的原始信号，研究脚本和其他策略不受影响。
-    """
-    for k, s in cfg.get("strategies", {}).items():
-        e = s.get("env")
-        if not e or f"buy_{k}" not in res:
-            continue
-        buy = res[f"buy_{k}"].fillna(False).astype(bool)
-        ok = pd.DataFrame(True, index=buy.index, columns=buy.columns)
-        if e.get("market_ma"):
-            m = market_state(idx_close, e["market_ma"])["ok"].reindex(buy.index).ffill().fillna(False).astype(bool)
-            ok = ok.mul(m, axis=0).astype(bool)
-        if e.get("sector_top"):
-            ok &= (res["ind_rank"].reindex(index=buy.index, columns=buy.columns).astype(float) >= e["sector_top"])
-        res[f"buy_{k}"], res[f"watch_{k}"] = buy & ok, res[f"watch_{k}"].fillna(False).astype(bool) | (buy & ~ok)
-    return res
-
-
 def compute(w: dict[str, pd.DataFrame], *, names: pd.Series, factor: pd.Series,
             idx_close: pd.Series, cfg: dict, ind_rank: pd.DataFrame | None = None,
             rs_rank: pd.DataFrame | None = None, fund: dict | None = None) -> dict:
@@ -171,7 +151,7 @@ def compute(w: dict[str, pd.DataFrame], *, names: pd.Series, factor: pd.Series,
     ma5 = c.rolling(5, min_periods=5).mean()
     sig = {}
 
-    # A 趋势回调：周线向上；回踩均线 + RSI 回到中位 + 缩量；放量收复昨日高点和 5 日线
+    # A 低波回调：周线向上；回踩均线 + RSI 回到中位 + 缩量；放量收复昨日高点和 5 日线
     for ka in [k for k in S if k == "A" or S[k].get("type") == "pullback"]:
         a = S[ka]
         maA = c.rolling(a["touch_ma"], min_periods=a["touch_ma"]).mean()
@@ -186,25 +166,30 @@ def compute(w: dict[str, pd.DataFrame], *, names: pd.Series, factor: pd.Series,
             trigA &= pc_ <= ind.prev_valid(ma5)
         sig[ka] = (filt & trend & setupA & trigA, filt & trend & setupA & ~trigA)
 
-    # B 超跌反弹：长期均线不向下；近期超卖或底背离；MACD 柱零轴下拐头 + 收阳收涨
+    # B：长期均线不向下；近期超卖或底背离；MACD 柱零轴下拐头 + 收阳收涨（skip 里的条件不用）
     b = S.get("B")
     if b:
         mal = c.rolling(b["ma_long"], min_periods=int(b["ma_long"] * 0.8)).mean()
         regimeB = mal >= mal.shift(20)
-        setupB = (rsi_min5 < b["oversold"]) | div_recent
+        offB = b.get("skip") or []
+        setupB = regimeB | True if "oversold" in offB else (rsi_min5 < b["oversold"]) | div_recent
         hist = dif - dea
         h1, h2 = ind.prev_valid(hist), ind.prev_valid(hist).shift(1)
-        trigB = (hist > h1) & (h1 <= h2) & (hist < 0) & (c > o) & (c > pc_)
+        trigB = (hist < 0) & (c > o) & (c > pc_)
+        if "macd_turn" not in offB:
+            trigB &= (hist > h1) & (h1 <= h2)
         sig["B"] = (filt & regimeB & setupB & trigB, filt & regimeB & setupB & ~trigB)
 
-    # C 放量突破：周线向上；前 N 日窄幅整理；放量突破箱体上沿，RSI 不过热
+    # C：周线向上；前 N 日窄幅整理；放量（突破箱体上沿），RSI 不过热（skip 里的条件不用）
     cc = S.get("C")
     if cc:
         n = cc["box_days"]
         box_hi = h.rolling(n, min_periods=n).max().shift(1)
         box_lo = l.rolling(n, min_periods=n).min().shift(1)
         setupC = (box_hi - box_lo) / pc_ <= cc["box_max_range"]
-        trigC = (c > box_hi) & (vratio > cc["vol_ratio"]) & (r >= cc["rsi_min"]) & (r <= cc["rsi_max"])
+        trigC = (vratio > cc["vol_ratio"]) & (r >= cc["rsi_min"]) & (r <= cc["rsi_max"])
+        if "breakout" not in (cc.get("skip") or []):
+            trigC &= c > box_hi
         nearC = c >= box_hi * 0.97          # 观察：离箱体上沿 3% 以内
         sig["C"] = (filt & trend & setupC & trigC, filt & trend & setupC & ~trigC & nearC)
 

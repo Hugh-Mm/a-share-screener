@@ -7,7 +7,8 @@ import multiprocessing as mp,numpy as np,pandas as pd,yaml
 import abc_optimize as ao,backtest as bt,small_account as sa
 from anchor_vs_js import stats
 from screener import sources,strategy
-t0=time.time();cfg=yaml.safe_load(open(ROOT/"config.yaml",encoding="utf-8"))
+from legacy_abc import legacy
+t0=time.time();cfg=legacy(yaml.safe_load(open(ROOT/"config.yaml",encoding="utf-8")))
 ctx=bt.prepare(cfg,ao.START);w=ctx["w"];dates=ctx["dates"];codes=list(ctx["codes"])
 res=strategy.compute(w,names=ctx["names"],factor=ctx["factor"],idx_close=ctx["idx_close"],cfg=cfg,ind_rank=ctx["ind_rank"],rs_rank=ctx["rsr"],fund=ctx["fund"])
 s0=int(dates.searchsorted(ao.START));names=pd.Series(ctx["names"])

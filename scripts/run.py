@@ -23,7 +23,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from screener import anchor, duli, fundpanel, jingshui, paper, site_data, sources, store, strategy  # noqa: E402
+from screener import abc_rules, anchor, duli, fundpanel, jingshui, paper, site_data, sources, store, strategy  # noqa: E402
 
 REPORTS = ROOT / "reports"
 
@@ -225,7 +225,6 @@ def main() -> int:
     rsr = strategy.rs_rank(w["close"], cfg.get("strength", {}).get("rs_days", 120))
     res = strategy.compute(w, names=names, factor=fac_now, idx_close=idx_close, cfg=cfg, ind_rank=ind_rank,
                            rs_rank=rsr, fund=fund)
-    strategy.apply_env(res, idx_close, cfg)          # A/B/C 的开仓环境
     mkt = strategy.market_state(idx_close, cfg["market"]["weekly_ma"]).iloc[-1]
 
     # 展示用的几个指数（上证指数、深证成指、沪深300）：历史取同花顺，今天用实时行情
@@ -274,7 +273,7 @@ def main() -> int:
         bad = set(pledge[pledge > fcfg.get("pledge_max", 0.5)].index)
         buy_codes = [c for c in buy_codes if c not in bad]
         watch_codes = [c for c in watch_codes if c not in bad]
-    # 三套标准 A/B/C
+    # 标准 A/B/C
     strat = {}
     for k in cfg.get("strategies", {}):
         bk, wk = f"buy_{k}", f"watch_{k}"
@@ -282,6 +281,13 @@ def main() -> int:
             continue
         strat[k] = ([c for c in res[bk].columns if bool(res[bk].at[last, c]) and c not in bad],
                     [c for c in res[wk].columns if bool(res[wk].at[last, c]) and c not in bad])
+    abc_out = None                          # A/B/C：形态之后再看环境、筛一遍、按优先顺序取前几只
+    try:
+        abc_out = abc_rules.today(res, abc_rules.factors(w, qfq, fund, live=True), idx_close, cfg, exclude=bad)
+        strat.update({k: (v["buy"], v["watch"]) for k, v in abc_out.items() if k in strat})
+    except Exception as e:
+        print("A/B/C 名单计算失败：", e)
+        strat = {k: ([], []) for k in strat}
 
     # 扭亏名单：财报扭亏（基础过滤内）+ 业绩预告扭亏
     turn_codes = []
@@ -350,32 +356,19 @@ def main() -> int:
     for r in watch_rows:
         r.pop("_s")
 
-    # 三套标准的名单
+    # 标准 A/B/C 的名单（已按优先顺序排好）
     strat_rows = {}
     for k, (bl, wl) in strat.items():
-        sx = cfg["strategies"][k]
-        ex = sx["exit"]
-        rows = []
-        for c in bl:
+        info = {x["code"]: x for x in (abc_out or {}).get(k, {}).get("rows", [])}
+
+        def abc_row(c):
+            x = info.get(c, {})
             p = qi.at[c, "price"]
-            atr_raw = raw(at("atr", c), c)
-            m = mchg.get(c, np.nan)
-            fl = flows.get(c)
-            score = int(at("score", c)) + int(m > 0 if not np.isnan(m) else 0) + int((fl or 0) > 0) \
-                + int(bool(cfg["score"].get("holders_down")) and bool(holders_down.get(c, False)))
-            row = {"_s": (score, -at("rsi", c)) if k != "B" else (-at("rsi", c), score),
-                   "代码": c, "名称": names.get(c, ""), "现价": fmt(p),
-                   "涨跌": fmt(p / qi.at[c, "prev_close"] - 1, 2, True), "RSI": fmt(at("rsi", c), 0),
-                   "量比": fmt(w["volume"].at[last, c] / at("vol_ma", c), 2), "行业": ind_map.get(c, "-"),
-                   "跑赢大盘": "是" if at("rs_ok", c) else "", "总分": score,
-                   "止损价": fmt(p - ex["atr_mult"] * atr_raw)}
-            if ex.get("take_profit_atr"):
-                row["止盈价"] = fmt(p + ex["take_profit_atr"] * atr_raw)
-            rows.append(row)
-        rows.sort(key=lambda r: tuple(-x if np.isfinite(x) else 9e9 for x in r["_s"]))
-        for r in rows:
-            r.pop("_s")
-        strat_rows[k] = (rows, wl)
+            return {"顺序": x.get("rank", "-"), "代码": c, "名称": names.get(c, ""), "行业": ind_map.get(c, "-"), "现价": fmt(p),
+                    "涨跌": fmt(p / qi.at[c, "prev_close"] - 1, 2, True), "20日波动": fmt(x.get("vol", np.nan), 2, True),
+                    "日均换手": fmt(x.get("turnover", np.nan), 2, True), "市净率": fmt(x.get("pb", np.nan)),
+                    "流通市值(亿)": fmt(x.get("float_mv", np.nan) / 1e8, 0)}
+        strat_rows[k] = ([abc_row(c) for c in bl], [abc_row(c) for c in wl])
 
     # ---- 持仓股
     hold_rows, alerts = [], []
@@ -537,7 +530,7 @@ def main() -> int:
                         flows=flows, buy_codes=buy_codes, watch_codes=watch_codes, notes=notes, mlabel=mlabel,
                         cfg=cfg, fund=fund, extras=extras, finfo=finfo, turn_codes=turn_codes, fc_codes=fc_codes,
                         strat=strat, anchor=anchor_out, jingshui=js_out, duli=dl_out, paper=paper_out,
-                        indices=indices)
+                        indices=indices, abc=abc_out)
     except Exception as e:
         print("仪表盘数据生成失败：", e)
 
@@ -563,21 +556,25 @@ def main() -> int:
     else:
         lines += ["还没有填写持仓，编辑 `holdings.yaml` 后自动出现。", ""]
     lines += ["## 测试区（原规则、A/B/C）", "",
-              "> A、B、C 只在大盘强势时出买入信号（A、B 还要求板块强），回测仍不如三个主策略，只观察（reports/abc_env.md）；原规则是对照。", "",
+              "> A、B、C 是 2026-12-23 换的新规则，只在大盘强势时出买入信号，先观察，不作为买入提示（reports/abc_mix.md、reports/backtest.md）；原规则是对照。", "",
               f"### 原规则：买入信号（{len(buy_rows)} 只）", "",
               "条件：周线向上 + 近5日RSI<30或底背离 + 今天MACD金叉 + 放量。按总分排序。", "",
               md_table(buy_rows),
               f"融资余额对比：{mlabel}", "",
               f"### 原规则：观察名单（等待金叉，前 {len(watch_rows)} 只）", "", md_table(watch_rows)]
-    for k, (rows, wl) in strat_rows.items():
-        sx = cfg["strategies"][k]
-        b = (sx.get("env") or {}).get("bt")
-        warn = (f"回测（2017 至今，5 只，涨 20% 或满 60 个交易日卖）：年化 {fmt(b['cagr'], 1, True)}，"
-                f"最大回撤 {fmt(b['mdd'], 0, True)}。" if b else "")
-        if (sx.get("env") or {}).get("market_ma") and not bool(mkt["ok"]):
-            warn += "今天大盘弱势，不开仓，形态到位的放在观察名单。"
-        lines += [f"### 标准 {k} {sx['name']}（测试）：信号 {len(rows)} 只，观察 {len(wl)} 只", "",
-                  warn + "名单只是规则筛出的候选，不是投资建议。", "", md_table(rows[:30])]
+    bt_sum = {}
+    try:
+        import json as _json
+        bt_sum = {x["key"]: x["summary"] for x in _json.loads((REPORTS / "backtest.json").read_text(encoding="utf-8"))["strategies"]}
+    except Exception as e:
+        print("回测结果读取失败：", e)
+    for k, (rows, wrows) in strat_rows.items():
+        b = bt_sum.get(k)
+        txt = (f"回测（2017 至今，5 只，涨 20% 或满 60 个交易日卖）：年化 {fmt(b['cagr'], 1, True)}，最大回撤 {fmt(b['mdd'], 0, True)}。" if b else "")
+        if abc_out and k in abc_out and not abc_out[k]["market_ok"]:
+            txt += "今天大盘弱势，不开仓；下面是大盘转强时会优先买的观察名单。"
+        lines += [f"### 标准 {k} {cfg['strategies'][k]['name']}（测试）：信号 {len(rows)} 只，观察 {len(wrows)} 只", "",
+                  txt + "名单只是规则筛出的候选，不是投资建议。", "", md_table(rows or wrows[:10])]
     if anchor_out:
         ar = [{"代码": h["code"], "名称": h["name"], "行业": h["industry"], "现价": fmt(h["price"]),
                "持有以来": fmt(h["ret"], 1, True) if h["ret"] is not None else "-", "排名": h["rank"] or "-",

@@ -88,6 +88,11 @@ main a { color: var(--series-1); }
 .card-nums b.up { color: var(--up); }
 .card-nums b.down { color: var(--down); }
 .todo { margin-bottom: 28px; }
+
+/* 标准 A/B/C 的规则 */
+.rule { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 4px 0 10px; font-size: 13px; max-width: 110ch; }
+.rule dt { color: var(--text-secondary); }
+.rule dd { margin: 0; }
 main { padding: 12px 20px 40px; max-width: 1400px; }
 .tab { display: none; }
 .tab.on { display: block; }

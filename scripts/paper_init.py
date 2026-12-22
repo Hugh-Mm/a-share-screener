@@ -17,7 +17,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from screener import anchor, duli, fundpanel, jingshui, paper, sources, store, strategy  # noqa: E402
+from screener import abc_rules, anchor, duli, fundpanel, jingshui, paper, sources, store, strategy  # noqa: E402
 
 
 def main() -> int:
@@ -49,7 +49,6 @@ def main() -> int:
     extras = fundpanel.live_extras(codes, cfg)
     rsr = strategy.rs_rank(w["close"], cfg.get("strength", {}).get("rs_days", 120))
     res = strategy.compute(w, names=names, factor=fac, idx_close=idx, cfg=cfg, ind_rank=ind_rank, rs_rank=rsr, fund=fund)
-    strategy.apply_env(res, idx, cfg)
     last = w["close"].index[-1]
     day = f"{last:%Y-%m-%d}"
     fcfg = cfg["fundamental"]
@@ -68,14 +67,7 @@ def main() -> int:
     dl = duli.scan(w, qfq, fund, names, pl.index[pl["in_pool"]], ind_map, cfg)
     print(f"独立思考：跌停 {dl['ndt']} 家 / 需要 {dl['need']} 家，候选 {len(dl['cand'])} 只")
     lists = {"jingshui": js_buy, "duli": dl["order"] if dl["signal"] else []}
-    for k in ("A", "B", "C"):
-        bk = f"buy_{k}"
-        if bk not in res:
-            continue
-        cs = [c for c in codes if bool(res[bk].at[last, c]) and c not in bad]
-        sc, rs = res["score"].loc[last], res["rsi"].loc[last]
-        key = (lambda c: (-rs[c], sc[c])) if k == "B" else (lambda c: (sc[c], -rs[c]))
-        lists[k] = sorted(cs, key=key, reverse=True)
+    lists.update({k: v["buy"] for k, v in abc_rules.today(res, abc_rules.factors(w, qfq, fund, live=True), idx, cfg, exclude=bad).items()})
     ctx = {"close": w["close"], "idx": idx, "ind_map": ind_map, "names": names,
            "forecast": fundpanel._read("forecast"), "trade_days": w["close"].index}
     if cfg["anchor"].get("small") and not anchor.load_state(anchor.STATE_SMALL).get("last_rebalance"):

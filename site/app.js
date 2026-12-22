@@ -10,7 +10,6 @@
 
   let D = null;          // latest.json
   let BT = null;         // backtest.json
-  let EX = null;         // experiments.json
   let S = [];            // 全部股票（对象）
   const byCode = new Map();
 
@@ -104,7 +103,6 @@
       return;
     }
     try { BT = await (await fetch("data/backtest.json", { cache: "no-cache" })).json(); } catch (e) { BT = null; }
-    try { EX = await (await fetch("data/experiments.json", { cache: "no-cache" })).json(); } catch (e) { EX = null; }
     S = D.rows.map((r) => Object.fromEntries(D.cols.map((c, i) => [c, r[i]])));
     S.forEach((s) => byCode.set(s.code, s));
     renderHeader();
@@ -399,46 +397,51 @@
     $("#notes").innerHTML = notes.map((n) => "· " + esc(n)).join("<br>");
   }
 
+  // 标准 A/B/C：形态 → 开仓条件 → 再筛 → 优先顺序。全部按 config 里的参数写，和选股程序一致
   const RULES = {
-    A: (p) => `周线向上；近5日最低价碰到${p.touch_ma}日均线、RSI 最低值在 ${p.rsi_low}~${p.rsi_high}、缩量；今天收盘高于昨日最高价并站上5日线，量比 &gt; ${p.vol_ratio}。`,
-    B: (p) => `${p.ma_long}日均线没有下降；近5日 RSI &lt; ${p.oversold} 或底背离；今天 MACD 柱子在零轴下拐头，收阳且收涨。`,
-    C: (p) => `周线向上；前${p.box_days}日箱体振幅 ≤ ${(p.box_max_range * 100).toFixed(0)}%；今天放量（量比 &gt; ${p.vol_ratio}）突破箱体最高价，RSI ${p.rsi_min}~${p.rsi_max}。`,
+    A: (p) => [`周线向上`, `近 5 日最低价碰到 ${p.touch_ma} 日均线，RSI 最低值在 ${p.rsi_low}~${p.rsi_high}，前 5 日缩量`, `今天收盘高于昨日最高价并站上 5 日线，量比 &gt; ${p.vol_ratio}`],
+    B: (p) => [`${p.ma_long} 日均线没有下降`, has(p, "oversold") && `近 5 日 RSI &lt; ${p.oversold} 或底背离`, `MACD 柱在零轴下${has(p, "macd_turn") ? "并且拐头" : "（短线还在调整）"}`, "今天收阳且收涨"],
+    C: (p) => [`周线向上`, `前 ${p.box_days} 日箱体振幅 ≤ ${(p.box_max_range * 100).toFixed(0)}%`, `今天放量（量比 &gt; ${p.vol_ratio}）${has(p, "breakout") ? "突破箱体最高价" : ""}，RSI ${p.rsi_min}~${p.rsi_max}`],
   };
-  // 开仓环境：大盘强势、板块强势（config 的 strategies.*.env）
-  function envText(e) {
-    if (!e) return "";
-    const a = [];
-    if (e.market_ma) a.push(`沪深300 在 ${e.market_ma} 周均线上方`);
-    if (e.sector_top) a.push(`所在行业 20 日涨幅排在前 ${Math.round((1 - e.sector_top) * 100)}%`);
-    return `<b>开仓条件：${a.join("，并且")}</b>。不满足时不出买入信号，形态到位的放进观察名单。<br>`;
+  const has = (p, k) => !(p.skip || []).includes(k);
+  const ORDER = { vol: "20 日波动率最小", turnover: "20 日换手率最低", small_cap: "流通市值最小" };
+  const P0 = (x) => `${Math.round(x * 100)}%`;
+  function envText(p) {
+    const e = p.env || {};
+    return [e.market_ma && `沪深300 在 ${e.market_ma} 周均线上方`, e.sector_top && `所在行业 20 日涨幅排在前 ${P0(1 - e.sector_top)}`].filter(Boolean).join("；");
   }
-  function btLine(st) {
-    const b = st.env && st.env.bt;
-    return b ? `回测（2017 年至今，5 只）：年化 <b class="${updn(b.cagr)}">${pct(b.cagr, 1)}</b>，不加开仓条件时 ${pct(b.before, 1)}；` +
-      `2017–2022 年 ${pct(b.train, 1)}，2023 年以后 ${pct(b.valid, 1)}，最大回撤 ${pct(b.mdd, 0)}。` : "";
+  function pickText(p) {
+    const k = p.pick || {};
+    return [k.turnover_max && `换手率在最低的 ${P0(k.turnover_max)} 里`, k.pb_max && `市净率在最低的 ${P0(k.pb_max)} 里`, k.order && `按${ORDER[k.order]}排，只取前 ${k.top} 只`].filter(Boolean).join("；");
+  }
+  function btLine(k) {
+    const x = btOf(k);
+    if (!x) return "还没有回测数据";
+    const b = x.summary, old = (x.steps || [])[0];
+    return `年化 <b class="${updn(b.cagr)}">${pct(b.cagr, 1)}</b>（2017–2022 年 ${pct(b.train, 1)}，2023 年以后 ${pct(b.valid, 1)}），最大回撤 ${pct(b.mdd, 0)}` +
+      (old ? `；最早的规则（${esc(old.name.replace(/^旧规则（|）$/g, ""))}）是 ${pct(old.cagr, 1)}` : "");
   }
   function renderStrats() {
-    const st = D.strategies || {};
+    const st = D.strategies || {}, A = D.abc || {};
     const ks = Object.keys(st);
     $("#bt-warn").innerHTML = D.market.ok
       ? "今天大盘强势（沪深300 在 20 周均线上方），A、B、C 可以出买入信号。"
-      : "今天大盘弱势（沪深300 低于 20 周均线），<b>A、B、C 不开仓</b>，形态到位的股票在观察名单里。";
-    $("#strats").innerHTML = ks.map((k) => {
-      const nb = S.filter((s) => s["s" + k] === "buy").length, nw = S.filter((s) => s["s" + k] === "watch").length;
-      return `<h2>标准 ${k} ${esc(st[k].name)}：买入信号 ${nb} 只 · 观察 ${nw} 只</h2>
-        <p class="hint">${RULES[k] ? RULES[k](st[k]) : ""}<br>${envText(st[k].env)}卖出：涨 20% 或满 60 个交易日（和纸上账户一致）；表里的止损价只作参考。<br>${btLine(st[k])}</p>
+      : "今天大盘弱势（沪深300 低于 20 周均线），<b>A、B、C 不开仓</b>。观察名单是大盘转强时会优先买的股票。";
+    const cnt = (k, t) => S.filter((x) => x["s" + k] === t).length;
+    $("#strats").innerHTML = ks.map((k) => `<h2>标准 ${k} ${esc(st[k].name)}：买入信号 ${cnt(k, "buy")} 只 · 观察 ${cnt(k, "watch")} 只</h2>
+        <dl class="rule"><dt>形态</dt><dd>${RULES[k] ? RULES[k](st[k]).filter(Boolean).join("；") : ""}</dd>
+        <dt>开仓条件</dt><dd>${envText(st[k])}</dd><dt>挑哪几只</dt><dd>${pickText(st[k])}</dd>
+        <dt>卖出</dt><dd>收盘涨 ${P0(st[k].exit.take_profit)} 或持有满 ${st[k].exit.max_hold} 个交易日，第二天开盘卖；不设止损</dd>
+        <dt>回测</dt><dd>${btLine(k)}</dd></dl>
         <div class="tbl-wrap"><table id="sb-${k}"></table></div>
-        <details class="watch"><summary>观察名单（${nw} 只）</summary><div class="tbl-wrap"><table id="sw-${k}"></table></div></details>`;
-    }).join("");
+        <details class="watch"><summary>观察名单（${cnt(k, "watch")} 只，按优先顺序）${A[k] ? `；形态符合 ${A[k].n_form} 只，筛完剩 ${A[k].n_cand} 只` : ""}</summary><div class="tbl-wrap"><table id="sw-${k}"></table></div></details>`).join("");
+    const cols = [{ k: "rank", t: "优先" }, C.code, C.name, C.ind, C.price, C.chg,
+      { k: "vol", t: "20日波动", f: (r) => pct(r.vol, 2, false) }, { k: "turnover", t: "日均换手", f: (r) => pct(r.turnover, 2, false) },
+      { k: "pb", t: "市净率", f: (r) => num(r.pb) }, { k: "fmv2", t: "流通市值(亿)", f: (r) => num(r.fmv2, 0) }, C.rsi, C.vr, C.excl];
     ks.forEach((k) => {
-      const ex = st[k].exit;
-      const cols = [C.code, C.name, C.ind, C.price, C.chg, C.rsi, C.vr, C.rsr, C.rs, C.score,
-        { k: "stp", t: "止损价", f: (r) => num(r.price - ex.atr_mult * r.atr), sv: (r) => r.price - ex.atr_mult * r.atr }];
-      if (ex.take_profit_atr) cols.push({ k: "tgt", t: "止盈价", f: (r) => num(r.price + ex.take_profit_atr * r.atr), sv: (r) => r.price + ex.take_profit_atr * r.atr });
-      cols.push(C.excl);
-      table($("#sb-" + k), cols, S.filter((s) => s["s" + k] === "buy"), { sortKey: k === "B" ? "rsi" : "score", asc: k === "B", empty: st[k].env && st[k].env.market_ma && !D.market.ok ? "大盘弱势，今天不开仓" : "今天没有信号" });
-      table($("#sw-" + k), [C.code, C.name, C.ind, C.price, C.chg, C.rsi, C.vr, C.dist, C.rsr, C.score],
-        S.filter((s) => s["s" + k] === "watch"), { sortKey: "score", empty: "（无）" });
+      const rows = ((A[k] || {}).rows || []).map((x) => ({ ...(byCode.get(x.code) || {}), ...x, fmv2: x.float_mv }));
+      table($("#sb-" + k), cols, rows.filter((x) => x["s" + k] === "buy"), { sortKey: "rank", asc: true, empty: A[k] && !A[k].market_ok ? "大盘弱势，今天不开仓" : "今天没有信号" });
+      table($("#sw-" + k), cols, rows.filter((x) => x["s" + k] === "watch"), { sortKey: "rank", asc: true, empty: "（无）" });
     });
   }
 
@@ -808,82 +811,64 @@
 
   // ---------------------------------------------------------------- 回测
   let btDone = false;
-  const SKEYS = ["O", "A", "B", "C"];
   const scolor = (k) => css({ O: "--series-1", A: "--series-2", B: "--series-3", C: "--series-4" }[k] || "--text-secondary");
   function btOf(k) { return BT && BT.strategies ? BT.strategies.find((x) => x.key === k) : null; }
   function renderBT() {
     if (btDone) return;
     btDone = true;
-    if (!BT || !BT.strategies) { $("#bt-hint").textContent = "还没有回测数据。在 GitHub Actions 运行“回测（手动）”。"; return; }
-    $("#cmp-hint").textContent = `${BT.period[0]} ~ ${BT.period[1]}。组合最多同时持有 ${BT.max_positions} 只；同一天信号多于空位时随机挑，跑 10 次取中位数。` +
-      "“按天平均”先算每天所有信号的平均收益再对天数平均，避免大跌后反弹日信号扎堆。股票池不含已退市股，结果偏乐观。";
-    const rows = BT.strategies.map((x) => ({ name: x.name, key: x.key, bT: x.summary.B["总收益"], bY: x.summary.B["年化"],
-      bD: x.summary.B["最大回撤"], bS: x.summary.B["夏普"], bN: x.summary.B.trades, aT: x.summary.A["总收益"],
-      tD: x.train.day_avg, vD: x.valid.day_avg }));
-    rows.push({ name: "沪深300 买入持有", bT: BT.bench.summary["总收益"], bY: BT.bench.summary["年化"], bD: BT.bench.summary["最大回撤"],
-      bS: BT.bench.summary["夏普"] });
-    table($("#bt-cmp"), [
-      { k: "name", t: "标准", left: true },
-      { k: "bT", t: "大盘过滤 总收益", f: (r) => pct(r.bT, 1), cls: (r) => updn(r.bT) },
-      { k: "bY", t: "年化", f: (r) => pct(r.bY) }, { k: "bD", t: "最大回撤", f: (r) => pct(r.bD, 1) },
-      { k: "bS", t: "夏普", f: (r) => num(r.bS) }, { k: "bN", t: "交易数", f: (r) => r.bN ?? "-" },
-      { k: "aT", t: "不看大盘 总收益", f: (r) => pct(r.aT, 1), cls: (r) => updn(r.aT) },
-      { k: "tD", t: "训练期按天平均", tip: `${BT.train[0]}~${BT.train[1]}`, f: (r) => pct(r.tD), cls: (r) => updn(r.tD) },
-      { k: "vD", t: "验证期按天平均", tip: `${BT.valid[0]}~${BT.valid[1]}`, f: (r) => pct(r.vD), cls: (r) => updn(r.vD) },
-    ], rows);
-    $("#bt-hint").textContent = "每条线是一套标准在“只在沪深300强势时开仓”下的组合净值（起始 1）。";
+    if (!BT || !BT.strategies || !BT.slots) { $("#cmp-hint").textContent = "还没有回测数据。"; return; }
+    $("#cmp-hint").textContent = `${BT.period[0]} ~ ${BT.period[1]}。四套选股标准用同样的账户和卖法：${BT.slots} 只等权，收盘涨 ${P0(BT.take_profit)} 或满 ${BT.max_days} 个交易日卖，不设止损，已扣成本。` +
+      `信号多时在优先的前几只里随机挑，跑 ${BT.runs} 次取中位数。`;
+    const col = (o) => [
+      { k: "cagr", t: "年化", f: (r) => pct(r.cagr, 1), cls: (r) => updn(r.cagr) },
+      { k: "train", t: "2017–2022", tip: "训练期", f: (r) => pct(r.train, 1), cls: (r) => updn(r.train) },
+      { k: "valid", t: "2023 至今", tip: "验证期", f: (r) => pct(r.valid, 1), cls: (r) => updn(r.valid) },
+      { k: "mdd", t: "最大回撤", f: (r) => pct(r.mdd, 0) },
+      ...(o ? [{ k: "sharpe", t: "夏普", f: (r) => num(r.sharpe) }, { k: "total", t: "总收益", f: (r) => pct(r.total, 0), cls: (r) => updn(r.total) }] : []),
+      { k: "n_year", t: "每年信号", f: (r) => (r.n_year == null ? "-" : num(r.n_year, 0)) }, ...(o ? [{ k: "buys_year", t: "每年实际买入", f: (r) => (r.buys_year == null ? "-" : num(r.buys_year, 0)) }] : [])];
+    table($("#bt-cmp"), [{ k: "name", t: "标准", left: true }, ...col(true)],
+      BT.strategies.map((x) => ({ name: x.key === "O" ? "原规则（对照）" : x.name, ...x.summary })).concat({ name: "沪深300 买入持有", ...BT.bench.summary }));
     const ch = mkChart($("#bt-chart"));
-    const t = BT.equity_dates;
     const ss = BT.strategies.map((x) => {
       const sr = line(ch, scolor(x.key));
-      sr.setData(t.map((d, i) => ({ time: d, value: x.equity_B[i] })));
+      sr.setData(BT.equity_dates.map((d, i) => ({ time: d, value: x.equity[i] })));
       return { name: x.name, s: sr, color: scolor(x.key) };
     });
     const bi = line(ch, css("--text-secondary"), { lineStyle: 2 });
-    bi.setData(t.map((d, i) => ({ time: d, value: BT.bench_equity[i] })));
+    bi.setData(BT.equity_dates.map((d, i) => ({ time: d, value: BT.bench_equity[i] })));
     ss.push({ name: "沪深300", s: bi, color: css("--text-secondary") });
-    legend($("#bt-legend"), ss, ch, (v) => num(v, 3));
+    legend($("#bt-legend"), ss, ch, (v) => num(v, 2));
     ch.timeScale().fitContent();
-    $("#bt-pick").innerHTML = BT.strategies.map((x) => `<option value="${x.key}">${esc(x.name)}</option>`).join("");
-    $("#bt-pick").onchange = () => btDetail($("#bt-pick").value);
-    btDetail(BT.strategies[0].key);
-    renderExp();
+    const yc = (k) => ({ f: (r) => pct(r[k], 1), cls: (r) => updn(r[k]) });
+    table($("#bt-yearly"), [{ k: "y", t: "年份", left: true }, ...BT.strategies.map((x) => ({ k: x.key, t: x.name, ...yc(x.key) })), { k: "I", t: "沪深300", ...yc("I") }],
+      Object.keys(BT.bench.yearly).map((y) => ({ y, I: BT.bench.yearly[y], ...Object.fromEntries(BT.strategies.map((x) => [x.key, x.yearly[y]])) })));
+    const sel = $("#bt-pick");
+    sel.innerHTML = BT.strategies.map((x) => `<option value="${x.key}">${esc(x.name)}</option>`).join("");
+    sel.value = "A";
+    sel.onchange = () => btDetail(sel.value, col(false));
+    btDetail("A", col(false));
   }
-  function btDetail(k) {
+  function btDetail(k, col) {
     const x = btOf(k);
     if (!x) return;
-    table($("#bt-summary"), [
-      { k: "name", t: "组合", left: true }, { k: "总收益", t: "总收益", f: (r) => pct(r["总收益"]), cls: (r) => updn(r["总收益"]) },
-      { k: "年化", t: "年化", f: (r) => pct(r["年化"]) }, { k: "最大回撤", t: "最大回撤", f: (r) => pct(r["最大回撤"]) },
-      { k: "夏普", t: "夏普", f: (r) => num(r["夏普"]) }, { k: "trades", t: "实际交易数", f: (r) => r.trades ?? "-" },
-    ], [{ name: `${x.name}：不看大盘`, ...x.summary.A }, { name: `${x.name}：大盘过滤`, ...x.summary.B }]);
+    const own = k !== "O";
+    $("#bt-rules").hidden = !own;
+    ["steps", "drop", "year", "rank", "reason"].forEach((id) => { $("#bt-" + id)._sort = null; });
+    if (own) {
+      const full = x.summary.cagr;
+      table($("#bt-steps"), [{ k: "name", t: "改动", left: true }, ...col], x.steps);
+      const diff = { k: "d", t: "和现行规则比", f: (r) => (r.d == null ? "-" : `${r.d > 0 ? "+" : ""}${num(r.d * 100, 1)} 个点`), cls: (r) => updn(r.d) };
+      table($("#bt-drop"), [{ k: "name", t: "方案", left: true }, diff, ...col], [{ name: "现行规则", ...x.summary }]
+        .concat(x.drop.map((r) => ({ ...r, name: "去掉：" + r.name, d: r.cagr - full })), x.live.map((r) => ({ ...r, d: r.cagr - full }))));
+    }
+    const t = x.trade_stats;
+    $("#bt-trades").textContent = `把每个买入信号都按同样的卖法算一遍，共 ${num(t["交易数"], 0)} 笔：胜率 ${pct(t["胜率"], 1, false)}，平均每笔 ${pct(t["平均收益"], 2)}，` +
+      `平均盈利 ${pct(t["平均盈利"], 1)}，平均亏损 ${pct(t["平均亏损"], 1)}，平均持有 ${num(t["平均持有天数"], 0)} 个交易日。`;
     const gc = [{ k: "k", t: "分组", left: true }, { k: "n", t: "交易数" }, { k: "win", t: "胜率", f: (r) => pct(r.win, 1, false) },
       { k: "avg", t: "平均收益", f: (r) => pct(r.avg), cls: (r) => updn(r.avg) }];
-    ["year", "score", "mkt", "reason"].forEach((id) => { $("#bt-" + id)._sort = null; });
     table($("#bt-year"), gc, x.by_year);
-    table($("#bt-score"), gc, x.by_score);
-    table($("#bt-mkt"), gc, x.by_market);
+    table($("#bt-rank"), gc, x.by_rank, { empty: "原规则没有优先顺序" });
     table($("#bt-reason"), gc, x.by_reason);
-  }
-  function renderExp() {
-    if (!EX) { $("#exp-hint").textContent = "还没有实验结果。"; return; }
-    $("#exp-hint").textContent = `训练期 ${EX.train[0]}~${EX.train[1]}，验证期 ${EX.valid[0]}~${EX.valid[1]}。` +
-      "每条条件单独加在原规则上；两段的平均每笔收益都更高、且合计 ≥200 笔才算通过。组合B = 只在大盘强势时开仓。";
-    const ec = [
-      { k: "name", t: "方案", left: true },
-      { k: "tn", t: "训练笔数", f: (r) => r.r.train.n, sv: (r) => r.r.train.n },
-      { k: "ta", t: "训练平均每笔", f: (r) => pct(r.r.train.avg), cls: (r) => updn(r.r.train.avg), sv: (r) => r.r.train.avg },
-      { k: "tb", t: "训练组合B年化", f: (r) => pct(r.r.train.cagr_B), sv: (r) => r.r.train.cagr_B },
-      { k: "vn", t: "验证笔数", f: (r) => r.r.valid.n, sv: (r) => r.r.valid.n },
-      { k: "va", t: "验证平均每笔", f: (r) => pct(r.r.valid.avg), cls: (r) => updn(r.r.valid.avg), sv: (r) => r.r.valid.avg },
-      { k: "vb", t: "验证组合B年化", f: (r) => pct(r.r.valid.cagr_B), sv: (r) => r.r.valid.cagr_B },
-      { k: "why", t: "结论", left: true, f: (r) => { const ok = r.pass ?? r.keep; return (ok == null ? "" : ok ? "✓ " : "✗ ") + esc(r.why || ""); } },
-    ];
-    table($("#exp-single"), ec, [{ name: "基准（原规则）", r: EX.base, why: "对照组", pass: null }]
-      .concat(EX.single.map((x) => ({ ...x, name: `${x.group}：${x.name}` }))));
-    table($("#exp-steps"), ec, EX.steps.map((x) => ({ ...x, name: "+ " + x.name })), { empty: "没有条件通过单条测试" });
-    const fin = Object.entries(EX.final || {});
-    $("#exp-final").innerHTML = "最终采用：" + (fin.length ? fin.map(([k, v]) => `<code>${esc(k)}: ${esc(v)}</code>`).join("，") : "无（保持原规则）");
   }
 
   // ---------------------------------------------------------------- 板块与子页

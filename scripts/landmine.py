@@ -96,7 +96,8 @@ def part_abc():
     import abc_optimize as ao
     import backtest as bt
     t0 = time.time()
-    cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    from legacy_abc import legacy
+    cfg = legacy(yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8")))
     ctx = bt.prepare(cfg, ao.START)
     w = ctx["w"]
     codes, dates = ctx["codes"], ctx["dates"]

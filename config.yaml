@@ -41,21 +41,20 @@ exit:
   weekly_rsi_overbought: 70
   daily_rsi_overbought: 70 # 只做提示，不强制卖出
 
-# 三套选股标准（实盘分别列出名单；回测和原规则对比）
+# 标准 A / B / C（放在测试区，只观察）。2026-12-23 换成新规则，来源 reports/abc_mix.md；换之前的规则在 scripts/legacy_abc.py
+#   env / pick 的含义见 screener/abc_rules.py；skip = 不再使用的形态条件（参数保留，方便对照）；exit = 收盘涨 20% 或持有满 60 个交易日卖
 strategies:
-  # env：开仓环境（2026-12-23 加，只对 A/B/C 生效，回测见 reports/abc_env.md）。不满足时不出买入信号，只进观察名单
-  #   market_ma = 沪深300 收盘在 N 周均线上方才开仓；sector_top = 所在一级行业 20 日涨幅排名（0~1）不低于此值
-  #   bt = 加条件后的回测（5 只、+20% 或满 60 天卖），只用来在网页上显示，换条件时一起改
   A:
-    name: 趋势回调
-    env: {market_ma: 20, sector_top: 0.50, bt: {before: -0.021, cagr: 0.078, train: 0.054, valid: 0.106, mdd: -0.36}}
+    name: 低波回调
     touch_ma: 20             # 近 lookback 天最低价碰到 20 日均线（误差 touch_tol）
     touch_tol: 0.01
     rsi_low: 35              # 近 lookback 天 RSI 最低值在 35~55（回调但没有崩）
     rsi_high: 55
     shrink_ratio: 0.8        # 缩量：前 5 日均量 < 前 20 日均量 × 0.8
     vol_ratio: 1.2           # 触发：收盘 > 昨日最高价且 > 5 日均线，量比 > 1.2
-    exit: {atr_mult: 3.0, death_cross: true, weekly_rsi_overbought: 70, time_stop_days: 10, time_stop_atr: 1.0}
+    env: {market_ma: 20, sector_top: 0.50}
+    pick: {turnover_max: 0.70, pb_max: 0.70, order: vol, top: 10}
+    exit: {take_profit: 0.20, max_hold: 60}
   A2: &A2
     name: 趋势回调（新版）
     type: pullback
@@ -94,20 +93,24 @@ strategies:
     name: 趋势回调（新版，去掉 60 日线）
     ma60_floor: 0
   B:
-    name: 超跌反弹
-    env: {market_ma: 20, sector_top: 0.67, bt: {before: -0.001, cagr: 0.024, train: 0.015, valid: 0.042, mdd: -0.43}}
+    name: 调整转阳
     ma_long: 250             # 250 日均线不低于 20 天前（排除长期下跌）
-    oversold: 30             # 近 lookback 天 RSI < 30 或底背离
-    exit: {atr_mult: 1.5, take_profit_atr: 2.0, rsi_exit: 60, max_hold: 5, death_cross: false}
+    oversold: 30             # 近 lookback 天 RSI < 30 或底背离（已停用，见 skip）
+    skip: [oversold, macd_turn]   # 剩下：250 日线不向下、MACD 柱在零轴下（短线在调整）、今天收阳且收涨
+    env: {market_ma: 20, sector_top: 0.67}
+    pick: {order: turnover, top: 10}
+    exit: {take_profit: 0.20, max_hold: 60}
   C:
-    name: 放量突破
-    env: {market_ma: 20, bt: {before: 0.031, cagr: 0.085, train: 0.085, valid: 0.086, mdd: -0.32}}
+    name: 横盘放量
     box_days: 20             # 前 20 日箱体
     box_max_range: 0.15      # 箱体（最高-最低）/ 收盘 ≤ 15%
-    vol_ratio: 1.5           # 触发：收盘突破箱体最高价，量比 > 1.5
+    vol_ratio: 1.5           # 触发：量比 > 1.5
     rsi_min: 50
     rsi_max: 70
-    exit: {atr_mult: 3.0, death_cross: true, weekly_rsi_overbought: 70, time_stop_days: 10, time_stop_atr: 1.0}
+    skip: [breakout]          # 不再要求收盘突破箱体最高价
+    env: {market_ma: 20}
+    pick: {turnover_max: 0.50, order: small_cap, top: 10}
+    exit: {take_profit: 0.20, max_hold: 60}
 
 # 压舱石（低换手组合）。2026-12-22 改为回测收益最高的方案（scripts/best_grid.py anchor，1872 种里的第一名）
 anchor:
@@ -160,9 +163,9 @@ paper:
     JS: {name: 静水回踩, source: jingshui, slots: 5, take_profit: 0.25, max_days: 60}
     DL: {name: 独立思考, source: duli, slots: 5, take_profit: null, max_days: 10, round: true}   # 恐慌日才买；一轮卖完才开下一轮
     AN: {name: 压舱石, source: anchor}                       # 跟随压舱石调仓（每 4 周），等权 3 只
-    A:  {name: A 趋势回调, source: A, slots: 5, take_profit: 0.20, max_days: 60}    # A/B/C 用和静水回踩相同的买卖规则做对照
-    B:  {name: B 超跌反弹, source: B, slots: 5, take_profit: 0.20, max_days: 60}
-    C:  {name: C 放量突破, source: C, slots: 5, take_profit: 0.20, max_days: 60}
+    A:  {name: A 低波回调, source: A, slots: 5, take_profit: 0.20, max_days: 60}    # A/B/C 用和静水回踩相同的买卖规则做对照
+    B:  {name: B 调整转阳, source: B, slots: 5, take_profit: 0.20, max_days: 60}
+    C:  {name: C 横盘放量, source: C, slots: 5, take_profit: 0.20, max_days: 60}
 
 # 龙头池（选股池，买点另议）。每天按收盘（盘中按实时价）计算
 leaders:

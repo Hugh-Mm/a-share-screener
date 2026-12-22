@@ -41,7 +41,8 @@ def prep():
     from screener import fundpanel, sources
     from screener import indicators as ind
     t0 = time.time()
-    cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    from legacy_abc import legacy
+    cfg = legacy(yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8")))
     ctx = bt.prepare(cfg, ao.START)
     w, fund, dates, codes = ctx["w"], ctx["fund"], ctx["dates"], list(ctx["codes"])
     res = strategy.compute(w, names=ctx["names"], factor=ctx["factor"], idx_close=ctx["idx_close"], cfg=cfg, ind_rank=ctx["ind_rank"], rs_rank=ctx["rsr"], fund=fund)

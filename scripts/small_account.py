@@ -152,7 +152,10 @@ def run_one(args):
                 cand = [j for j in cand if j not in hold]
                 if cand:
                     k = min(free, len(cand))
-                    buys = list(rng.choice(cand, size=k, replace=False))
+                    if D.get("prio") is not None:          # 按优先顺序取，不随机（和网页名单一致）
+                        buys = sorted(cand, key=lambda j: D["prio"][d, j])[:k]
+                    else:
+                        buys = list(rng.choice(cand, size=k, replace=False))
         else:   # 每周调仓
             if D["is_last"][d]:
                 rk = D["rank_n"][d]

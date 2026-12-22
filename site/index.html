@@ -53,9 +53,8 @@
 
     <!-- 测试区（原规则、A/B/C：只观察） -->
     <section id="tab-signals" class="tab">
-      <div class="note"><b>测试区</b>：标准 A、B、C 从 2026-12-23 起加了大盘和板块条件，回测比原来好，但仍不如三个主策略；
-        <b>不作为买入提示</b>，名单只用于观察和纸上交易对照。详见
-        <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/abc_env.md">开仓条件回测</a>。</div>
+      <div class="note"><b>测试区</b>：标准 A、B、C 从 2026-12-23 起换成新规则，先观察，<b>不作为买入提示</b>。回测收益是从很多搭配里挑出来的，实际要打折看，详见“回测”页和
+        <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/abc_mix.md">搭配测试</a>。</div>
       <div class="tiles" id="tiles"></div>
       <div class="note" id="bt-warn"></div>
       <div id="strats"></div>
@@ -113,7 +112,7 @@
     <!-- 纸上交易 -->
     <section id="tab-paper" class="tab">
       <h2>纸上交易</h2>
-      <p class="hint">每个策略一个模拟账户，每天收盘结算。前三个是主策略，A、B、C 是测试对照。</p>
+      <p class="hint">每个策略一个模拟账户，每天收盘结算。前三个是主策略，A、B、C 是测试对照（2026-12-23 换了新规则，账户从头开始）。</p>
       <div class="tbl-wrap"><table id="pp-sum"></table></div>
       <div class="legend" id="pp-legend"></div>
       <div class="chart" id="pp-chart"></div>
@@ -174,7 +173,7 @@
       <div class="filters">
         <input id="f-q" type="search" placeholder="代码或名称">
         <select id="f-sig"><option value="">全部信号</option><option value="O">原规则信号（测试）</option>
-          <option value="A">A 趋势回调（测试）</option><option value="B">B 超跌反弹（测试）</option><option value="C">C 放量突破（测试）</option></select>
+          <option value="A">A 低波回调（测试）</option><option value="B">B 调整转阳（测试）</option><option value="C">C 横盘放量（测试）</option></select>
         <select id="f-ind"><option value="">全部行业</option></select>
         <label><input type="checkbox" id="f-filt" checked> 通过基础过滤</label>
         <label><input type="checkbox" id="f-trend"> 周线向上</label>
@@ -225,27 +224,33 @@
 
     <!-- 回测 -->
     <section id="tab-bt" class="tab">
-      <div class="note">这一页是 A、B、C 的<b>旧规则</b>（2026-12-23 加开仓条件之前，用止损卖法）。现在的规则和回测数字见“测试区”。</div>
-      <h2>各选股标准对比</h2>
+      <div class="note">这一页测的是<b>现行规则</b>，和“测试区”的名单是同一套。A、B、C 的条件是从一千多种搭配里挑出来的，逐年滚动检验没有显示出稳定的额外收益，<b>实际要打折看</b>。详见
+        <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/abc_mix.md">搭配测试</a>、
+        <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/backtest_old_rules.md">旧规则的回测</a>。股票池不含已退市股，结果偏乐观。</div>
+      <h2>选股标准对比</h2>
       <p class="hint" id="cmp-hint"></p>
       <div class="tbl-wrap"><table id="bt-cmp"></table></div>
-      <h2>组合净值（只在大盘强势时开仓）</h2>
-      <p class="hint" id="bt-hint"></p>
+      <h2>账户净值</h2>
+      <p class="hint">起始为 1。每条线取多次模拟里年化居中的那一次。</p>
       <div class="legend" id="bt-legend"></div>
       <div class="chart" id="bt-chart"></div>
-      <div class="tbl-wrap"><table id="bt-summary"></table></div>
-      <h2>选股条件逐条测试</h2>
-      <p class="hint" id="exp-hint"></p>
-      <div class="tbl-wrap"><table id="exp-single"></table></div>
-      <h3>依次叠加</h3>
-      <div class="tbl-wrap"><table id="exp-steps"></table></div>
-      <div class="notes" id="exp-final"></div>
-      <div class="filters"><label>查看明细：<select id="bt-pick"></select></label></div>
+      <h2>逐年收益</h2>
+      <div class="tbl-wrap"><table id="bt-yearly"></table></div>
+      <h2>单个标准的明细</h2>
+      <div class="filters"><label>查看：<select id="bt-pick"></select></label></div>
+      <div id="bt-rules">
+        <h3>从旧规则到现行规则，一步步改</h3>
+        <div class="tbl-wrap"><table id="bt-steps"></table></div>
+        <h3>去掉某一个条件会怎样</h3>
+        <p class="hint">比现行规则低，说明这个条件有用；差 2 个点以内基本是运气，不能当真。</p>
+        <div class="tbl-wrap"><table id="bt-drop"></table></div>
+      </div>
+      <h3>逐笔统计</h3>
+      <p class="hint" id="bt-trades"></p>
       <div class="grid2">
-        <div><h3>逐年（逐笔）</h3><div class="tbl-wrap"><table id="bt-year"></table></div></div>
-        <div><h3>按总分</h3><div class="tbl-wrap"><table id="bt-score"></table></div>
-             <h3>按大盘环境</h3><div class="tbl-wrap"><table id="bt-mkt"></table></div>
-             <h3>卖出原因</h3><div class="tbl-wrap"><table id="bt-reason"></table></div></div>
+        <div><h4>按年份</h4><div class="tbl-wrap"><table id="bt-year"></table></div></div>
+        <div><h4>按优先顺序</h4><div class="tbl-wrap"><table id="bt-rank"></table></div>
+             <h4>按卖出原因</h4><div class="tbl-wrap"><table id="bt-reason"></table></div></div>
       </div>
     </section>
   </main>

@@ -90,7 +90,8 @@ def job(which):
 
 def main():
     t0 = time.time()
-    cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    from legacy_abc import legacy
+    cfg = legacy(yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8")))
     ctx = bt.prepare(cfg, ao.START)
     w = ctx["w"]
     res = strategy.compute(w, names=ctx["names"], factor=ctx["factor"], idx_close=ctx["idx_close"], cfg=cfg, ind_rank=ctx["ind_rank"], rs_rank=ctx["rsr"], fund=ctx["fund"])
