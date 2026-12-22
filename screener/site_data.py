@@ -14,7 +14,7 @@ COLS = ["code", "name", "industry", "price", "chg", "amt20", "rsi", "rsi5", "wrs
         "ma_dist", "oversold", "div", "vol_ratio", "ret20", "ind_rank", "rs", "score", "filt",
         "atr", "ma_w", "buy", "watch", "margin5", "flow", "prev_close",
         "rs_rank", "loss_streak", "last_dedt", "dedt_yoy", "rev_yoy", "float_mv", "gw_ratio", "unlock30",
-        "pledge", "holders_chg", "holders_down", "turn", "excl", "sA", "sB", "sC"]
+        "pledge", "holders_chg", "holders_down", "turn", "excl", "sA", "sB", "sC", "fac"]
 
 
 def _r(x, nd=2):
@@ -102,7 +102,7 @@ def write(*, now, mode, w, res, qi, fac_now, ind_map, names, mkt_series, mchg, f
             _r(fi.get("dedt_yoy", np.nan) / 1e8, 2), _r(fi.get("rev_yoy"), 3),
             _r(F["float_mv"].get(c, np.nan) / 1e8, 1), _r(fi.get("gw_ratio"), 3), _r(F["unlock_ratio"].get(c), 3),
             _r(pledge.get(c), 3), _r(hchg.get(c), 4), bool(hdown.get(c, False)), c in turn_set, excl,
-            stag("A", c), stag("B", c), stag("C", c),
+            stag("A", c), stag("B", c), stag("C", c), _r(f, 5),
         ])
 
     # 行业强度：各行业 20 日涨幅中位数

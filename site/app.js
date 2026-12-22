@@ -45,7 +45,7 @@
       if (st.key === k) st.asc = !st.asc; else { st.key = k; st.asc = false; }
       (opt.rerender || (() => table(el, cols, rows, opt)))();
     });
-    $$("tbody tr[data-code]", el).forEach((tr) => tr.onclick = () => tr.dataset.code && openStock(tr.dataset.code));
+    $$("tbody tr[data-code]", el).forEach((tr) => tr.onclick = (e) => tr.dataset.code && !e.target.closest("button") && openStock(tr.dataset.code));
     return sorted;
   }
   function val(r, k, cols) {
@@ -113,6 +113,7 @@
     renderJS();
     renderDuli();
     renderCards();
+    checkDays();
   }
 
   // ---------------------------------------------------------------- 选股策略：卡片 + 待执行的单子
@@ -158,7 +159,8 @@
       b.pending_sells.forEach((o) => rows.push({ st: m.name, act: "卖出", code: o.code, name: (b.positions.find((p) => p.code === o.code) || {}).name, price: px(o.code).price, why: o.reason }));
       b.pending_buys.filter((o) => !o.backup).forEach((o) => rows.push({ st: m.name, act: "买入", code: o.code, name: o.name, price: px(o.code).price, why: `约占 1/${b.slots} 仓位` }));
     });
-    $("#todo-hint").textContent = "按三个策略的纸上账户列出，下一个交易日开盘执行；开盘涨停买不进就放弃。";
+    $("#todo-hint").innerHTML = '按 100 万元的纸上账户列出，下一个交易日开盘执行；开盘涨停买不进就放弃。 <button type="button" class="ghost sm" id="go-hold">按我的本金算</button>';
+    $("#go-hold").onclick = () => switchTab("hold");
     table($("#todo-table"), [{ k: "st", t: "策略", left: true },
       { k: "act", t: "操作", left: true, f: (r) => `<span class="tag ${r.act === "买入" ? "up" : "down"}">${r.act}</span>` },
       C.code, C.name, C.price, { k: "why", t: "说明", left: true, f: (r) => esc(r.why || "") }], rows, { empty: "没有要执行的单子" });
@@ -719,89 +721,285 @@
   $("#drawer").onclick = (e) => { if (e.target.id === "drawer") closeDrawer(); };
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#drawer").hidden) closeDrawer(); });
 
-  // ---------------------------------------------------------------- 持仓（localStorage）
-  const HK = "a-share-holdings";
-  const getH = () => { try { return JSON.parse(localStorage.getItem(HK)) || []; } catch (e) { return []; } };
+  // ---------------------------------------------------------------- 持仓（只存在浏览器里；计算在 plan.js）
+  const HK = "a-share-holdings", PK = "a-share-plan", UK = "a-share-undo";
+  const readLS = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+  const getH = () => (readLS(HK) || []).map((h) => ({ strat: null, ...h }));
   const setH = (h) => localStorage.setItem(HK, JSON.stringify(h));
+  const getP = () => { const s = readLS(PK); return s && s.v === 1 ? s : null; };
+  const setP = (s) => localStorage.setItem(PK, JSON.stringify(s));
+  const nameOf = (c) => (byCode.get(c) || {}).name || c;
+  const yuan = (x) => (isNum(x) ? `${Math.round(x).toLocaleString("zh-CN")} 元` : "-");
+  const md = (d) => (d ? `${+d.slice(5, 7)} 月 ${+d.slice(8, 10)} 日` : "-");
+  const bj = () => new Date(Date.now() + 8 * 36e5).toISOString();
+  let hForm = null;               // 正在填的那一笔：{side, code, strat, px, shares, date, why, from}
+  let hMsg = "";
+  let idxDays = null;             // 沪深300 最近的交易日（含今天），用来核对数据新不新；null = 还没取，[] = 取不到
+
+  /** 改动前留一份，供"撤销上一步" */
+  function commit(fn, msg) {
+    localStorage.setItem(UK, JSON.stringify({ h: readLS(HK), p: readLS(PK), msg }));
+    fn();
+    hForm = null;
+    hMsg = msg || "";
+    renderHold();
+  }
+  function planData() {
+    const P = D.paper || {};
+    if (!P.plan || !P.last) return null;
+    const dates = D.market.series.map((x) => x[0]);
+    if (dates[dates.length - 1] < P.last.day) dates.push(P.last.day);
+    return { plan: P.plan, last: P.last, dates, mode: D.mode, date: D.date, get: (c) => byCode.get(c), nextRebalance: D.anchor && D.anchor.next_rebalance };
+  }
+  /** 数据新不新：和沪深300 日线比。返回 {stale, text, today}，today = 今天是交易日且清单就是给今天开盘用的 */
+  function freshness(day) {
+    const now = bj(), today = now.slice(0, 10), t = now.slice(11, 16);
+    if (!idxDays || !idxDays.length) {
+      const old = (Date.parse(today) - Date.parse(day)) / 864e5;
+      return old > 4 ? { stale: true, text: `清单还是 ${md(day)}收盘的，已经 ${old} 天没更新，先不要买。` } : { stale: false, text: idxDays ? "没能核对行情日期，下单前请确认清单日期对不对。" : "" };
+    }
+    const last = idxDays[idxDays.length - 1], open = last === today && t < "15:00", done = open ? idxDays[idxDays.length - 2] : last;
+    if (done <= day) return { stale: false, text: "", today: last > day };
+    if (done === today && t < "17:00" && idxDays[idxDays.length - 2] <= day) return { stale: true, text: "今天已经收盘，新的清单一般 15:30 前后出来，稍后再看。" };
+    return { stale: true, text: `清单还是 ${md(day)}收盘的，少了 ${md(done)}的数据。先不要买，刷新网页或等更新后再看。` };
+  }
+
+  function formHtml(f) {
+    return `<div class="hform" data-form>
+      <label>${f.side === "sell" ? "卖出价" : "买入价"}<input data-f="px" inputmode="decimal" value="${esc(f.px)}"></label>
+      <label>股数<input data-f="shares" inputmode="numeric" value="${esc(f.shares)}"></label>
+      <label>日期<input data-f="date" type="date" value="${esc(f.date)}"></label>
+      <button type="button" data-a="ok">确认</button><button type="button" class="ghost" data-a="no">取消</button>
+      ${f.err ? `<p class="warn">${esc(f.err)}</p>` : ""}</div>`;
+  }
+
+  function renderHold() {
+    if (!D) return;
+    const X = planData(), S0 = getP(), H = getH();
+    $("#hold-msg").innerHTML = hMsg ? `<div class="note">${esc(hMsg)} <button type="button" class="ghost sm" data-a="undo">撤销</button></div>` : "";
+    if (!X) {
+      $("#plan-todo").innerHTML = '<p class="hint">今天的信号还没生成，等下一次收盘更新后再看。</p>';
+      $("#plan-acct").innerHTML = "";
+      drawOthers(H);
+      return;
+    }
+    if (S0 && Plan.record(S0, H, X)) setP(S0);
+    const fr = freshness(X.last.day), t = S0 ? Plan.todo(S0, H, X, { stale: fr.stale }) : null;
+    drawAcct(S0, H, X, t);
+    drawTodo(S0, H, X, t, fr);
+    drawMine(S0, H, X, t);
+    drawOthers(H);
+    drawCompare(S0, H, X);
+    $("#hold-freeze").textContent = X.plan.freeze ? `规则冻结到 ${X.plan.freeze.until}：期间只修错，不改选股和买卖规则。账户从最高点回撤 ${Math.round(X.plan.pause_drawdown * 100)}% 时暂停买入，先核对实盘和回测是否一致。` : "";
+  }
+
+  function drawAcct(S, H, X, t) {
+    const el = $("#plan-acct");
+    if (!S || hForm && hForm.side === "cap") {
+      el.innerHTML = `<div class="hform" data-form><label>本金（元）<input data-f="cap" inputmode="numeric" placeholder="例如 20000" value="${esc(hForm && hForm.cap || (S ? S.cap : ""))}"></label>
+        <button type="button" data-a="cap-ok">${S ? "保存" : "开始"}</button>${S ? '<button type="button" class="ghost" data-a="no">取消</button>' : ""}
+        ${hForm && hForm.err ? `<p class="warn">${esc(hForm.err)}</p>` : ""}</div>
+        <p class="hint">${S ? "填累计投进去的总数。加钱、取钱以后改这里，不算赚也不算亏。" : "填你打算放进三策略组合的总金额，网页会算出每天该买哪些、各多少股。"}本金和持仓只存在这个浏览器里，不会上传。</p>`;
+      return;
+    }
+    const A = Plan.accounts(S, H, X, true), g = A.eq / S.cap - 1, n = H.filter((p) => p.strat).length;
+    el.innerHTML = `<div class="tiles">${[["账户资产", yuan(A.eq)], ["赚了多少", `<span class="${updn(g)}">${yuan(A.eq - S.cap)}（${pct(g, 1)}）</span>`], ["现金", yuan(A.cash)],
+      ["持仓", `${n} / ${A.slots} 只`], ["从最高点回撤", pct(t.dd, 1)]].map(([l, v]) => `<div class="tile"><div class="v" style="font-size:18px">${v}</div><div class="l">${l}</div></div>`).join("")}</div>
+      <div class="filters"><span class="sub">本金 ${yuan(S.cap)}</span><button type="button" class="ghost sm" data-a="cap">修改本金</button>
+        <label><input type="checkbox" data-set="gem" ${S.gem ? "checked" : ""}> 有创业板权限</label><label><input type="checkbox" data-set="star" ${S.star ? "checked" : ""}> 有科创板权限</label></div>`;
+  }
+
+  /** 上一张清单里没记录、也没说没买的买单，先问清楚再给新清单 */
+  function unresolved(S, H, X) {
+    if (!S || !S.asked || S.asked.day >= X.last.day) return [];
+    const have = new Set(H.map((p) => p.code)), sold = new Set(S.closed.map((c) => c.code + c.buy_date));
+    return S.asked.items.filter((b) => !have.has(b.code) && ![...sold].some((k) => k.startsWith(b.code) && k.slice(b.code.length) > S.asked.day));
+  }
+
+  function drawTodo(S, H, X, t, fr) {
+    const el = $("#plan-todo"), day = X.last.day, when = fr.today ? "今天开盘" : "下一个交易日开盘";
+    $("#plan-when").textContent = `按 ${md(day)}收盘的数据 · ${when}执行`;
+    if (!S) { el.innerHTML = '<p class="hint">先在上面填本金。</p>'; return; }
+    const L = [], btn = (a, txt, main, d = {}) => `<button type="button" class="${main ? "" : "ghost"}" data-a="${a}" ${Object.entries(d).map(([k, v]) => `data-${k}="${esc(v)}"`).join(" ")}>${txt}</button>`;
+    const item = (cls, title, sub, bts, key) => L.push(`<li class="${cls}"><div class="ti"><b>${title}</b><small>${sub}</small></div><div class="bts">${bts}</div>${hForm && hForm.key === key ? formHtml(hForm) : ""}</li>`);
+    const link = (c) => `<span data-open="${c}" class="lnk">${esc(nameOf(c))}</span> <span class="sub">${c.slice(2)}</span>`;
+    t.sells.forEach((x) => item("sell", `卖出 ${link(x.code)} ${x.shares} 股`, `${Plan.NAME[x.strat]} · ${esc(x.why)}。${when}卖，一字跌停卖不掉就第二天再卖。`,
+      btn("done", "已卖出，记下来", 1, { side: "sell", code: x.code }) + btn("skip", "没卖掉", 0, { side: "sell", code: x.code, strat: x.strat }), "sell" + x.code));
+    const old = unresolved(S, H, X);
+    if (old.length) {
+      old.forEach((x) => item("ask", `${md(S.asked.day)}清单里的 ${link(x.code)}，买了吗？`, `${Plan.NAME[x.strat]} · 当时建议 ${x.shares} 股。没记的话，后面会算错还能买几只。`,
+        btn("done", "买了，记下来", 1, { side: "buy", code: x.code, old: 1 }) + btn("drop", "没买", 0, { code: x.code }), "buy" + x.code));
+    } else {
+      t.buys.forEach((x) => item("buy", `买入 ${link(x.code)} ${x.shares} 股`, `${Plan.NAME[x.strat]} · 约 ${yuan(x.amt)}（按收盘价 ${num(x.px)}）。${x.max < x.up ? `开盘价高于 ${num(Math.floor(x.max * 100) / 100)} 元就${x.shares > x.lot ? "少买 100 股" : "不买"}；` : ""}开盘涨停（约 ${num(x.up)} 元）放弃。`,
+        btn("done", "已买，记下来", 1, { side: "buy", code: x.code }) + btn("skip", "没买到", 0, { side: "buy", code: x.code, strat: x.strat }), "buy" + x.code));
+    }
+    if (t.rebalance) item("ask", "三份资金重新平分", "离上次平分满一年了。只改记账，不用买卖股票。", btn("rebal", "平分", 1), "rebal");
+    const tail = [];
+    if (fr.text) tail.push(`<p class="${fr.stale ? "warn" : "hint"}">${esc(fr.text)}</p>`);
+    if (old.length) tail.push('<p class="hint">处理完上面的，再给新的买入清单。</p>');
+    else if (t.blocked === "drawdown") tail.push(`<p class="warn">账户从最高点回撤了 ${pct(-t.dd, 1, false)}，按约定先暂停买入。对照“有没有照规则做”和纸上账户，确认是策略本身在亏，还是没照做。${btn("ack", "核对过了，继续买")}</p>`);
+    if (!t.blocked && !old.length) {
+      const dl = t.A.parts.DL;
+      if (!dl.n && !t.buys.some((b) => b.strat === "DL")) tail.push(`<p class="hint">独立思考没有信号，它的 ${yuan(t.reserve.DL)}先留着，不要拿去买别的。</p>`);
+      const seen = new Set(), notes = t.notes.filter((x) => !seen.has(x.code + x.strat) && seen.add(x.code + x.strat));
+      if (notes.length) tail.push(`<details class="watch"><summary>信号里跳过的 ${notes.length} 只</summary><ul class="plain">${notes.map((x) => `<li>${esc(nameOf(x.code))}（${Plan.NAME[x.strat]}）：${esc(x.why)}</li>`).join("")}</ul></details>`);
+    }
+    if (fr.today && t.buys.length && !old.length) tail.push('<p class="hint">规则是按开盘价买。没赶上就点“没买到”，不要追；压舱石的第二天还会列出来。</p>');
+    t.heavy.forEach((h) => tail.push(`<p class="warn">${esc(h.name)}占总资金 ${pct(h.w, 0, false)}，偏集中。只是提醒，不用为此卖出。</p>`));
+    const none = `<p class="none"><b>今天不用操作。</b>${H.some((p) => p.strat) ? "现有持仓按计划拿着。" : ""}</p>`;
+    el.innerHTML = (L.length ? `<ol class="todo-list">${L.join("")}</ol>` : t.blocked ? "" : none) + tail.join("");
+    // 记住给过的买单，下次核对有没有漏记
+    if (!old.length && !t.blocked) {
+      const items = t.buys.map((b) => ({ code: b.code, strat: b.strat, shares: b.shares, px: b.px }));
+      const same = S.asked && S.asked.day === day, merged = same ? S.asked.items.concat(items.filter((b) => !S.asked.items.some((o) => o.code === b.code))) : items;
+      if (!same || merged.length !== S.asked.items.length) { S.asked = { day, items: merged }; setP(S); }
+    }
+  }
+
+  function drawMine(S, H, X, t) {
+    const hs = H.filter((p) => p.strat), day = X.last.day, eq = S ? Plan.accounts(S, H, X, true).eq : null;
+    const rows = hs.map((p) => {
+      const v = Plan.value(p, X, true), e = Plan.exitOf(p, X), r = byCode.get(p.code) || {};
+      return { ...r, ...p, name: r.name || "（无数据）", sname: Plan.NAME[p.strat], ret: v.ret, mv: v.mv, un: v.un, w: eq ? v.mv / eq : null, n: e.n, plan: e.sell ? "该卖了，见上面的清单" : e.when, due: e.sell && p.buy_date <= day, split: v.adj && Math.abs(v.adj - 1) > 0.003 };
+    });
+    table($("#hold-table"), [{ k: "sname", t: "策略", left: true }, C.code, C.name, C.ind, { k: "shares", t: "股数" }, { k: "cost", t: "成本", f: (r) => num(r.cost) }, C.price, C.chg,
+      { k: "ret", t: "盈亏", f: (r) => pct(r.ret, 1), cls: (r) => updn(r.ret) }, { k: "un", t: "盈亏(元)", f: (r) => money(r.un), cls: (r) => updn(r.un) },
+      { k: "mv", t: "市值", f: (r) => money(r.mv) }, { k: "w", t: "占比", f: (r) => pct(r.w, 0, false) }, { k: "buy_date", t: "买入日" }, { k: "n", t: "交易日数" },
+      { k: "plan", t: "什么时候卖", left: true, f: (r) => (r.due ? `<span class="warn">${r.plan}</span>` : esc(r.plan)) + (r.split ? '<br><span class="sub">期间除权过，请核对股数</span>' : "") },
+      { k: "x", t: "", f: (r) => `<button type="button" class="ghost sm" data-a="msell" data-code="${r.code}">卖出</button> <button type="button" class="ghost sm" data-a="del" data-code="${r.code}">删除</button>` }],
+    rows, { sortKey: "sname", empty: S ? "还没有持仓。照上面的清单买入后，点“已买，记下来”。" : "还没有持仓。" });
+    $("#hold-sell").innerHTML = hForm && hForm.key === "msell" ? `<div class="note">卖出 ${esc(nameOf(hForm.code))}（不在清单里，会算作规则外的操作）${formHtml(hForm)}</div>` : "";
+    const cl = S ? S.closed.slice().reverse() : [];
+    $("#hold-closed-box").hidden = !cl.length;
+    if (cl.length) {
+      const win = cl.filter((c) => c.pnl > 0).length, sum = cl.reduce((a, c) => a + c.pnl, 0);
+      $("#hold-closed-sum").textContent = `已卖出 ${cl.length} 笔：赚 ${win} 笔、亏 ${cl.length - win} 笔，合计 ${yuan(sum)}`;
+      table($("#hold-closed"), [{ k: "sell_date", t: "卖出日", left: true }, { k: "s", t: "策略", left: true, f: (r) => Plan.NAME[r.strat] }, C.code, { k: "name", t: "名称", left: true }, { k: "shares", t: "股数" },
+        { k: "cost", t: "买入价", f: (r) => num(r.cost) }, { k: "px", t: "卖出价", f: (r) => num(r.px) }, { k: "pnl", t: "盈亏(元)", f: (r) => money(r.pnl), cls: (r) => updn(r.pnl) },
+        { k: "ret", t: "收益率", f: (r) => pct(r.ret, 1), cls: (r) => updn(r.ret) }, { k: "why", t: "原因", left: true, f: (r) => esc(r.why) }], cl, { sortKey: "sell_date" });
+    }
+  }
+
+  function drawOthers(H) {
+    const rows = H.filter((p) => !p.strat).map((h) => { const r = byCode.get(h.code) || {}; return { ...r, ...h, name: r.name || "（无数据）", ret: isNum(r.price) && isNum(h.cost) ? r.price / h.cost - 1 : null, mv: isNum(r.price) && isNum(h.shares) ? r.price * h.shares : null }; });
+    $("#hold-other-box").hidden = !rows.length;
+    if (rows.length) table($("#hold-other"), [C.code, C.name, C.ind, { k: "shares", t: "股数", f: (r) => r.shares ?? "-" }, { k: "cost", t: "成本", f: (r) => num(r.cost) }, C.price, C.chg,
+      { k: "ret", t: "盈亏", f: (r) => pct(r.ret, 1), cls: (r) => updn(r.ret) }, { k: "mv", t: "市值", f: (r) => money(r.mv) }, C.excl,
+      { k: "x", t: "", f: (r) => `<button type="button" class="ghost sm" data-a="del" data-code="${r.code}">删除</button>` }], rows, { sortKey: "mv" });
+  }
+
+  function drawCompare(S, H, X) {
+    const el = $("#hold-cmp");
+    const big = S && Plan.accounts(S, H, X).slots > 8, key = big ? "MX" : "S.MX", book = bookOf(key), c = S ? Plan.compare(S, H, X, book) : null;
+    if (!c || !c.rows.length) { el.innerHTML = `<p class="hint">${S ? `从 ${md(S.start)}以后开始对照，还没有可以比的单子。` : "填了本金以后才开始对照。"}</p>`; return; }
+    const tot = c.did + c.miss, cls = { 照做: "down", 漏了: "up", 该卖没卖: "up", 规则外: "up" };
+    const sum = [tot && `<b>照做 ${c.did} / ${tot} 笔（${Math.round(c.did / tot * 100)}%）</b>`, c.extra && `规则外 ${c.extra} 笔`, c.late && `该卖没卖 ${c.late} 笔`].filter(Boolean).join("，") || "新的单子等你记录";
+    el.innerHTML = `<p>${sum}${c.gap != null ? `。你的买入价平均比纸上账户${c.gap >= 0 ? "低" : "高"} ${pct(Math.abs(c.gap), 2, false)}` : ""}。</p><div class="tbl-wrap"><table id="hold-cmp-t"></table></div>`;
+    table($("#hold-cmp-t"), [{ k: "date", t: "规则买入日", left: true }, { k: "strat", t: "策略", left: true, f: (r) => Plan.NAME[r.strat] }, { k: "code", t: "股票", left: true, f: (r) => esc(nameOf(r.code)) },
+      { k: "st", t: "结果", left: true, f: (r) => `<span class="tag ${r.st === "照做" ? "" : cls[r.st] || ""}">${r.st}</span>` }, { k: "px", t: "纸上买入价", f: (r) => num(r.px) }, { k: "my", t: "你的买入价", f: (r) => (r.mine ? num(r.mine.cost) : "-") },
+      { k: "ret", t: "纸上收益", f: (r) => pct(r.ret, 1), cls: (r) => updn(r.ret) }, { k: "mr", t: "你的收益", f: (r) => (r.mine ? pct(r.mine.ret, 1) : "-"), cls: (r) => (r.mine ? updn(r.mine.ret) : "") }], c.rows, { sortKey: "date" });
+  }
+
+  // ---- 操作
+  function startForm(d, key) {
+    const X = planData(), S = getP(), H = getH(), t = Plan.todo(S, H, X), code = d.code, r = byCode.get(code) || {}, side = d.side;
+    const after = d.old ? X.dates.find((x) => x > S.asked.day) : null, now = bj().slice(0, 10), today = idxDays && idxDays.length ? idxDays[idxDays.length - 1] : now;
+    const src = side === "sell" ? t.sells.find((x) => x.code === code) || { ...H.find((p) => p.code === code), why: "手动卖出" } : d.old ? S.asked.items.find((x) => x.code === code) : t.buys.find((x) => x.code === code);
+    if (!src) return;
+    hForm = { key, side, code, strat: src.strat, px: num(isNum(r.price) ? r.price : src.px), shares: String(src.shares), date: after || (today > X.last.day ? today : now), why: src.why || "" };
+    renderHold();
+    const i = $(".hform [data-f=px]", $("#tab-hold"));
+    if (i) { i.focus(); i.select(); }
+  }
+  function submitForm() {
+    const v = (x) => Number(String(x).replace(/[,，\s]/g, "")), f = hForm, X = planData(), S = getP(), H = getH(), px = v(f.px), sh = v(f.shares), p = H.find((x) => x.code === f.code), r = byCode.get(f.code) || {};
+    const bad = !(px > 0) ? "价格要填大于 0 的数字。" : !(sh > 0 && Number.isInteger(sh)) ? "股数要填正整数。" : !/^\d{4}-\d\d-\d\d$/.test(f.date) ? "请选日期。" : f.date > bj().slice(0, 10) ? "日期不能晚于今天。"
+      : f.side === "sell" && sh > p.shares ? `股数不能超过持有的 ${p.shares} 股。` : f.side === "sell" && f.date <= p.buy_date ? "A 股当天买的不能当天卖，请核对日期。"
+        : isNum(r.prev_close) && f.date >= X.last.day && (px > r.prev_close * 1.45 || px < r.prev_close * 0.55) ? `价格和昨收 ${num(r.prev_close)} 差太多，请核对。` : "";
+    if (bad) { f.err = bad; renderHold(); return; }
+    const t = { code: f.code, strat: f.strat, px, shares: sh, date: f.date, why: f.why };
+    commit(() => {
+      if (f.side === "sell") setH(Plan.sell(S, H, X, t)); else setH(Plan.buy(S, H, X, t));
+      setP(S);
+    }, `已记下：${f.side === "sell" ? "卖出" : "买入"} ${nameOf(f.code)} ${sh} 股，${num(px)} 元。`);
+  }
+  $("#tab-hold").addEventListener("input", (e) => {
+    const k = e.target.dataset.f;
+    if (!k) return;
+    if (k === "cap" && !hForm) hForm = { side: "cap" };
+    if (hForm) hForm[k] = e.target.value;
+  });
+  $("#tab-hold").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || !e.target.dataset.f) return;
+    e.preventDefault();
+    const b = $("[data-a=ok], [data-a=cap-ok]", e.target.closest("[data-form]"));
+    if (b) b.click();
+  });
+  $("#tab-hold").addEventListener("change", (e) => {
+    const k = e.target.dataset.set, S = getP();
+    if (!k || !S) return;
+    S[k] = e.target.checked;
+    setP(S);
+    renderHold();
+  });
+  $("#tab-hold").addEventListener("click", (e) => {
+    const o = e.target.closest("[data-open]"), b = e.target.closest("[data-a]");
+    if (o) { openStock(o.dataset.open); return; }
+    if (!b) return;
+    const a = b.dataset.a, code = b.dataset.code, S = getP(), H = getH(), X = planData();
+    if (a === "no") { hForm = null; renderHold(); }
+    else if (a === "cap") { hForm = { side: "cap", cap: String(S.cap) }; renderHold(); }
+    else if (a === "cap-ok") {
+      const v = Number(String((hForm && hForm.cap) || "").replace(/[,，\s]/g, ""));
+      if (!(v >= 3000)) { hForm = { side: "cap", cap: (hForm && hForm.cap) || "", err: "请填 3000 以上的数字，再少连一手都买不起几只。" }; renderHold(); return; }
+      commit(() => { if (S) { Plan.setCap(S, v); setP(S); } else setP(Plan.newState(v, X.last.day)); }, S ? `本金改成 ${yuan(v)}。` : `本金 ${yuan(v)}，已经开始。`);
+    }
+    else if (a === "done") startForm(b.dataset, b.dataset.side + code);
+    else if (a === "msell") startForm({ side: "sell", code }, "msell");
+    else if (a === "ok") submitForm();
+    else if (a === "skip") commit(() => {
+      if (S.skip.day !== X.last.day) S.skip = { day: X.last.day, items: [] };
+      S.skip.items.push({ side: b.dataset.side, code, strat: b.dataset.strat });
+      if (b.dataset.side === "buy" && S.asked) S.asked.items = S.asked.items.filter((x) => x.code !== code);       // 说了没买，第二天不再问
+      setP(S);
+    }, `${nameOf(code)}：${b.dataset.side === "sell" ? "没卖掉，下次收盘后再提醒。" : "没买到，今天不再列出。"}`);
+    else if (a === "drop") commit(() => { S.asked.items = S.asked.items.filter((x) => x.code !== code); setP(S); }, `${nameOf(code)}：记为没买。`);
+    else if (a === "rebal") commit(() => { Plan.rebalance(S, H, X); setP(S); }, "三份资金已重新平分。");
+    else if (a === "ack") commit(() => { S.ack = X.last.day; setP(S); }, "已恢复买入，回撤从今天重新算。");
+    else if (a === "del") { if (confirm(`删除 ${nameOf(code)} 的记录？如果是卖掉了，请用“卖出”，这样盈亏才会算进去。`)) commit(() => setH(H.filter((x) => x.code !== code)), `已删除 ${nameOf(code)} 的记录。`); }
+    else if (a === "undo") {
+      const u = readLS(UK);
+      if (!u) return;
+      [[HK, u.h], [PK, u.p]].forEach(([k, v]) => (v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v))));
+      localStorage.removeItem(UK);
+      hForm = null;
+      hMsg = "";
+      renderHold();
+    }
+    else if (a === "export") { const x = $("#hold-bk"); x.value = JSON.stringify({ v: 1, holdings: readLS(HK) || [], plan: readLS(PK) }); x.select(); $("#hold-bk-msg").textContent = "已生成，请复制上面的文字保存好。"; }
+    else if (a === "import") {
+      let j = null;
+      try { j = JSON.parse($("#hold-bk").value); } catch (err) { /* 下面统一提示 */ }
+      const hs = Array.isArray(j) ? j : j && Array.isArray(j.holdings) ? j.holdings : null;
+      if (!hs || !hs.every((x) => x && /^(sh|sz|bj)\d{6}$/.test(normCode(x.code)))) { $("#hold-bk-msg").textContent = "这段文字读不出来，请粘贴完整的备份。"; return; }
+      if ((H.length || S) && !confirm("恢复会覆盖这台设备上现有的本金和持仓，确定吗？")) return;
+      commit(() => { setH(hs.map((x) => ({ ...x, code: normCode(x.code) }))); if (j.plan && j.plan.v === 1) setP(j.plan); }, `已恢复 ${hs.length} 只持仓。`);
+    }
+  });
   $("#hold-form").onsubmit = (e) => {
     e.preventDefault();
-    const f = new FormData(e.target);
-    const code = normCode(f.get("code"));
-    const h = getH().filter((x) => x.code !== code);
-    h.push({ code, cost: parseFloat(f.get("cost")) || null, shares: parseFloat(f.get("shares")) || null, buy_date: f.get("buy_date") || null });
-    setH(h);
+    const f = new FormData(e.target), code = normCode(f.get("code")), strat = f.get("strat") || null, cost = parseFloat(f.get("cost")) || null, shares = parseInt(f.get("shares"), 10) || null, date = f.get("buy_date") || null;
+    const err = !byCode.has(code) ? "没有这个代码。" : strat && !(cost && shares && date) ? "选了策略就要填成本价、股数和买入日期。" : strat && !getP() ? "先在最上面填本金。" : "";
+    $("#hold-form-msg").textContent = err;
+    if (err) return;
+    const X = planData(), rest = getH().filter((x) => x.code !== code);
+    commit(() => setH(strat ? Plan.buy(getP(), rest, X, { code, strat, px: cost, shares, date }) : rest.concat({ code, strat: null, cost, shares, buy_date: date })), `已保存 ${nameOf(code)}。`);
     e.target.reset();
-    renderHold();
   };
-  $("#hold-export").onclick = () => prompt("复制下面这段文字保存：", JSON.stringify(getH()));
-  $("#hold-import").onclick = () => {
-    const t = prompt("粘贴之前导出的文字：");
-    if (!t) return;
-    try { const h = JSON.parse(t); if (Array.isArray(h)) { setH(h.map((x) => ({ ...x, code: normCode(x.code) }))); renderHold(); } }
-    catch (e) { alert("格式不对"); }
-  };
-
-  async function renderHold() {
-    const hs = getH();
-    const el = $("#hold-table");
-    const cols = [
-      C.code, C.name, C.price, C.chg,
-      { k: "cost", t: "成本", f: (r) => num(r.cost) },
-      { k: "pnl", t: "盈亏", f: (r) => pct(r.pnl), cls: (r) => updn(r.pnl) },
-      { k: "mv", t: "市值", f: (r) => (isNum(r.mv) ? r.mv.toFixed(0) : "-") },
-      C.trend, C.rsi, C.wrsi, C.macd,
-      { k: "stopv", t: "止损价", tip: "max(成本-2×ATR, 买入后最高收盘-2×ATR)", f: (r) => num(r.stopv) },
-      { k: "held", t: "持有天数", f: (r) => r.held ?? "-" },
-      { k: "alerts", t: "提示", left: true, f: (r) => (r.alerts && r.alerts.length ? `<span class="up">${r.alerts.length} 条</span>` : "—") },
-      { k: "del", t: "", f: (r) => `<button class="ghost" data-del="${r.code}">删除</button>` },
-    ];
-    const build = (extra) => hs.map((h) => {
-      const s = byCode.get(h.code) || {};
-      const r = { ...s, ...h, name: s.name || "（无数据）" };
-      if (isNum(s.price) && isNum(h.cost)) r.pnl = s.price / h.cost - 1;
-      if (isNum(s.price) && isNum(h.shares)) r.mv = s.price * h.shares;
-      const x = extra && extra[h.code];
-      const init = isNum(h.cost) && isNum(s.atr) ? h.cost - D.atr_mult * s.atr : null;
-      const trail = x && isNum(x.hi) && isNum(s.atr) ? x.hi - D.atr_mult * s.atr : null;
-      r.stopv = [init, trail].filter(isNum).reduce((a, b) => Math.max(a, b), -Infinity);
-      if (!isFinite(r.stopv)) r.stopv = null;
-      r.held = x ? x.held : null;
-      const a = [];
-      if (isNum(s.price) && isNum(r.stopv) && s.price <= r.stopv) a.push(`跌破止损 ${num(r.stopv)}`);
-      if (s.macd === "死叉") a.push("日线MACD死叉");
-      if (isNum(s.wrsi) && s.wrsi >= D.cfg.weekly_rsi_overbought) a.push(`周RSI ${num(s.wrsi, 0)} 超买`);
-      if (isNum(s.rsi) && s.rsi >= 70) a.push(`日RSI ${num(s.rsi, 0)} 超买（提示）`);
-      if (isNum(s.price) && isNum(s.ma_w) && s.price < s.ma_w) a.push("跌破20周均线");
-      if (s.excl) a.push("基本面风险：" + s.excl);
-      if (isNum(r.held) && isNum(h.cost) && isNum(s.atr) && r.held >= D.cfg.time_stop_days &&
-          s.price - h.cost < D.cfg.time_stop_atr * s.atr) a.push(`持有${r.held}天涨幅不足1×ATR（时间止损）`);
-      r.alerts = a;
-      return r;
-    });
-    const draw = (extra) => {
-      const rows = build(extra);
-      table(el, cols, rows, { empty: "还没有持仓，在上面添加。", rerender: () => draw(extra) });
-      $$("[data-del]", el).forEach((b) => b.onclick = (e) => {
-        e.stopPropagation();
-        setH(getH().filter((x) => x.code !== b.dataset.del));
-        renderHold();
-      });
-      const al = rows.filter((r) => r.alerts.length);
-      $("#hold-alerts").innerHTML = al.map((r) => `<div class="alert"><b>${r.code} ${esc(r.name)}</b>：${r.alerts.join("；")}</div>`).join("");
-    };
-    draw(null);
-    if (!hs.length) return;
-    // 取K线算"买入后最高收盘"和持有天数
-    const extra = {};
-    await Promise.all(hs.map(async (h) => {
-      try {
-        const k = await loadKline(h.code);
-        const since = h.buy_date ? k.filter((x) => x.time >= h.buy_date) : k.slice(-20);
-        extra[h.code] = { hi: since.length ? Math.max(...since.map((x) => x.close)) : null,
-          held: h.buy_date ? k.filter((x) => x.time > h.buy_date).length : null };
-      } catch (e) { /* 忽略 */ }
-    }));
-    draw(extra);
+  /** 取沪深300 日线，核对清单是不是最近一个交易日的 */
+  async function checkDays() {
+    try { idxDays = (await loadKline("sh000300", 10)).map((x) => x.time).slice(-10); } catch (e) { idxDays = []; }
+    if (!hForm) renderHold();
   }
 
   // ---------------------------------------------------------------- 大盘与行业
@@ -923,7 +1121,7 @@
     cur = name;
     lastOf[groupOf(name)] = name;
     markTabs();
-    if (D) ({ market: renderMarket, bt: renderBT, paper: renderPaper, duli: drawDuli }[name] || (() => {}))();
+    if (D) ({ market: renderMarket, bt: renderBT, paper: renderPaper, duli: drawDuli, hold: renderHold }[name] || (() => {}))();
     history.replaceState(null, "", "#" + name);
   }
   $$(".tabs button").forEach((b) => { b.onclick = () => switchTab(lastOf[b.dataset.group] || GROUPS[b.dataset.group][0]); });

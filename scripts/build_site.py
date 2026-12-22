@@ -27,7 +27,7 @@ def main() -> int:
     # 给脚本和样式加版本号：浏览器发现版本变了就会重新下载，避免用到旧缓存
     ver = str(int(time.time()))
     html = (out / "index.html").read_text(encoding="utf-8")
-    for f in ("app.js", "style.css", "vendor/lightweight-charts.standalone.production.js"):
+    for f in ("app.js", "plan.js", "style.css", "vendor/lightweight-charts.standalone.production.js"):
         html = html.replace(f'"{f}"', f'"{f}?v={ver}"')
     (out / "index.html").write_text(html, encoding="utf-8")
     (out / ".nojekyll").write_text("")

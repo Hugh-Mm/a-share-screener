@@ -216,18 +216,55 @@
 
     <!-- 持仓 -->
     <section id="tab-hold" class="tab">
-      <p class="hint">持仓只保存在<strong>这个浏览器</strong>里，不会上传。换设备请用"导出 / 导入"。</p>
-      <form id="hold-form" class="filters">
-        <input name="code" placeholder="代码，如 600519" required>
-        <input name="cost" type="number" step="0.001" placeholder="成本价（可选）">
-        <input name="shares" type="number" step="100" placeholder="股数（可选）">
-        <input name="buy_date" type="date" title="买入日期（可选，用于移动止损和时间止损）">
-        <button type="submit">添加 / 更新</button>
-        <button type="button" id="hold-export" class="ghost">导出</button>
-        <button type="button" id="hold-import" class="ghost">导入</button>
-      </form>
+      <div id="hold-msg" aria-live="polite"></div>
+      <h2>我的账户</h2>
+      <div id="plan-acct"></div>
+      <h2>今天要做什么</h2>
+      <p class="hint" id="plan-when"></p>
+      <div id="plan-todo" aria-live="polite"></div>
+      <h2>我的持仓</h2>
+      <p class="hint">按三策略组合买的。卖出只看各策略自己的规则，收盘后才算数，盘中涨跌不用管；不设止损。</p>
+      <div id="hold-sell"></div>
       <div class="tbl-wrap"><table id="hold-table"></table></div>
-      <div id="hold-alerts"></div>
+      <div id="hold-other-box" hidden>
+        <h3>规则外的股票</h3>
+        <p class="hint">不属于三个策略的，只显示盈亏，不给买卖建议，也不占组合的名额和资金。</p>
+        <div class="tbl-wrap"><table id="hold-other"></table></div>
+      </div>
+      <h2>有没有照规则做</h2>
+      <p class="hint">和同样规模的三策略组合纸上账户逐笔对照。实际亏钱时，先看这里：是策略在亏，还是没照做。</p>
+      <div id="hold-cmp"></div>
+      <div id="hold-closed-box" hidden>
+        <h2>已卖出</h2>
+        <p class="hint" id="hold-closed-sum"></p>
+        <div class="tbl-wrap"><table id="hold-closed"></table></div>
+      </div>
+      <details class="watch"><summary>手动添加或修改一笔持仓</summary>
+        <form id="hold-form" class="filters">
+          <input name="code" placeholder="代码，如 600519" required>
+          <select name="strat" aria-label="属于哪个策略"><option value="">规则外的股票</option><option value="JS">静水回踩</option><option value="DL">独立思考</option><option value="AN">压舱石</option></select>
+          <input name="cost" type="number" step="0.001" placeholder="成本价">
+          <input name="shares" type="number" step="100" placeholder="股数">
+          <input name="buy_date" type="date" title="买入日期">
+          <button type="submit">保存</button>
+        </form>
+        <p class="hint">同一个代码再填一次就是修改。<span class="up" id="hold-form-msg"></span></p>
+      </details>
+      <details class="watch"><summary>备份，或搬到另一台设备</summary>
+        <p class="hint">本金和持仓只存在<b>这个浏览器</b>里，不会上传；手机和电脑不会自动同步，清除浏览器数据会丢失。点“生成备份”后复制这段文字，在另一台设备粘贴，再点“恢复”。</p>
+        <textarea id="hold-bk" rows="4" aria-label="备份文字"></textarea>
+        <div class="filters"><button type="button" class="ghost" data-a="export">生成备份</button><button type="button" class="ghost" data-a="import">从文字恢复</button><span class="sub" id="hold-bk-msg" aria-live="polite"></span></div>
+      </details>
+      <details class="watch"><summary>规则和限制</summary>
+        <ul class="plain">
+          <li>资金平分三份给静水回踩、独立思考、压舱石，互不挪用；满一年重新平分一次。</li>
+          <li>账户不到 10 万买 8 只（3 + 3 + 2），10 万以上买 13 只（5 + 5 + 3）。每只的额度 = 那一份资金 ÷ 只数，按 100 股取整，剩下的零头是正常的。</li>
+          <li>静水回踩：收盘涨 25% 或拿满 60 个交易日卖。独立思考：拿满 10 个交易日卖，一轮卖完才开下一轮。压舱石：每 4 周调仓时不在名单里才卖。</li>
+          <li>同一只股票只买一份，先给压舱石，再给静水回踩。没有权限的板块、一手超过额度的，换下一只。</li>
+          <li>同一行业超过总资金 40% 时提醒，但不强制卖。手续费按佣金万 2.5（每笔最低 5 元）加卖出印花税估算。</li>
+          <li id="hold-freeze"></li>
+        </ul>
+      </details>
     </section>
 
     <!-- 大盘与行业 -->
@@ -298,6 +335,7 @@
     <a href="https://github.com/Hugh-Mm/a-share-screener">源代码</a></footer>
 </div>
 <script src="vendor/lightweight-charts.standalone.production.js"></script>
+<script src="plan.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -514,6 +514,7 @@ def main() -> int:
             paper.ensure_books(st, cfg, day, float(idx_close.iloc[-1]))
             paper.settle(st, day, qi, fac_now, cfg, ctx)
             lists = {"jingshui": js_buy, "duli": dl_buy, **{k: [r["代码"] for r in rows] for k, (rows, _) in strat_rows.items()}}
+            paper.remember(st, day, lists, anchor_lists)
             paper.decide(st, day, lists, anchor_lists, qi, fac_now, cfg, ctx)
             paper.save(st)
         if st.get("books"):

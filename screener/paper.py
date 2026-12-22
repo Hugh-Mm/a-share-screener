@@ -302,6 +302,21 @@ def settle(state: dict, day: str, qi: pd.DataFrame, fac: pd.Series, cfg: dict, c
 
 # ------------------------------------------------------------------ 收盘决定明天的买卖
 
+def remember(state: dict, day: str, lists: dict, anchor_lists: dict) -> None:
+    """记下这一天收盘定下的信号，给网页"持仓"页用（盘中更新时不会变）。同一天只记第一次。"""
+    if (state.get("last") or {}).get("day") != day:
+        state["last"] = {"day": day, "JS": list(lists.get("jingshui") or []), "DL": list(lists.get("duli") or []),
+                         "AN": list(anchor_lists.get("anchor") or [])}
+
+
+def plan_cfg(cfg: dict) -> dict:
+    """网页"持仓"页要用的参数：本金分配在 paper.plan，卖法和成本直接取现行规则，避免两边不一致。"""
+    P = cfg["paper"]
+    bc = cfg["backtest"]
+    return {**P["plan"], "take_profit": P["books"]["JS"]["take_profit"], "js_days": P["books"]["JS"]["max_days"], "dl_days": P["books"]["DL"]["max_days"],
+            "commission": bc["commission"], "stamp_tax": bc["stamp_tax"], "slippage": bc["slippage"]}
+
+
 def decide(state: dict, day: str, lists: dict, anchor_lists: dict, qi: pd.DataFrame, fac: pd.Series,
            cfg: dict, ctx: dict, only: list | None = None) -> None:
     """lists：source -> 当天信号代码（已按优先顺序排好）；
@@ -566,5 +581,5 @@ def summary(state: dict, qi: pd.DataFrame, fac: pd.Series, cfg: dict, ctx: dict,
         if ck in parts:
             books.insert(0, _combo_out(ck, x, parts[ck], idx, today))
     sm = cfg["paper"].get("small") or {}
-    return clean({"books": books, "settled": state.get("settled"), "decided": state.get("decided"),
+    return clean({"books": books, "last": state.get("last"), "plan": plan_cfg(cfg), "settled": state.get("settled"), "decided": state.get("decided"),
                   "capital": cfg["paper"]["capital"], "small": {k: sm.get(k) for k in ("capital", "min_fee", "bt")}})

@@ -168,6 +168,14 @@ paper:
     C:  {name: C 横盘放量, source: C, slots: 5, take_profit: 0.20, max_days: 60}
   combos:                    # 组合账户：资金按份数平分，每份各自按对应账户的规则真实下单（2026-12-23 加，回测见 reports/review_20261223.md）
     MX: {name: 三策略组合, parts: [JS, DL, AN], rebalance_months: 12}    # 每 12 个月把三份资金重新拉平一次
+  plan:                      # 网页"持仓"页：按你的本金算每天该买卖什么（site/plan.js）。规则和上面的三策略组合一致
+    small_slots: {JS: 3, DL: 3, AN: 2}     # 账户不到 switch_at 时买 8 只，到了以后买 13 只
+    big_slots: {JS: 5, DL: 5, AN: 3}
+    switch_at: 100000
+    min_fee: 5               # 佣金每笔最低 5 元
+    industry_warn: 0.40      # 同一行业超过总资金 40% 时提醒（不强制卖）
+    pause_drawdown: 0.25     # 账户从最高点回撤 25% 时暂停买入，先核对实盘和回测
+    freeze: {since: "2026-12-23", until: "2027-06-22"}    # 规则冻结期：期间只修错，不改选股和买卖规则
   small:                     # 2 万元小账户：每种规则各一个，看小资金做出来差多少（2026-12-23 加，回测见 reports/small_2w.md）
     capital: 20000
     min_fee: 5               # 佣金每笔最低 5 元

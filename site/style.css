@@ -89,6 +89,29 @@ main a { color: var(--series-1); }
 .card-nums b.down { color: var(--down); }
 .todo { margin-bottom: 28px; }
 
+/* 持仓页：今天要做什么 */
+.todo-list { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 8px; }
+.todo-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; background: var(--surface-1);
+  border: 1px solid var(--border); border-left: 3px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+.todo-list li.buy { border-left-color: var(--up); }
+.todo-list li.sell { border-left-color: var(--down); }
+.todo-list li.ask { border-left-color: var(--series-4); }
+.todo-list .ti { flex: 1 1 320px; min-width: 0; }
+.todo-list b { font-size: 15px; font-weight: 600; }
+.todo-list small { display: block; color: var(--text-secondary); font-size: 13px; margin-top: 2px; }
+.todo-list .bts { display: flex; gap: 8px; }
+.lnk { cursor: pointer; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+.hform { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; margin: 4px 0; }
+.hform label { display: grid; gap: 2px; font-size: 13px; color: var(--text-secondary); }
+.hform input { width: 140px; }
+.hform p { flex: 1 1 100%; margin: 0; }
+p.warn, .todo-list + .warn { white-space: normal; padding: 8px 12px; border-radius: 8px; margin: 0 0 8px; max-width: 100ch; }
+.none { font-size: 15px; margin: 4px 0 10px; }
+button.sm { padding: 3px 10px; font-size: 13px; }
+ul.plain { margin: 4px 0 8px; padding-left: 18px; font-size: 13px; color: var(--text-secondary); max-width: 100ch; }
+#hold-bk { width: 100%; font: 12px/1.4 ui-monospace, monospace; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+@media (max-width: 800px) { .todo-list .bts { flex: 1 1 100%; } .todo-list .bts button { flex: 1; min-height: 40px; } .hform input { width: 100%; } .hform label { flex: 1 1 28%; } }
+
 /* 标准 A/B/C 的规则 */
 .rule { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 4px 0 10px; font-size: 13px; max-width: 110ch; }
 .rule dt { color: var(--text-secondary); }
