@@ -27,7 +27,9 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 BASE = Path(os.environ.get("COMBO_CACHE", tempfile.gettempdir()))
 np.seterr(all="ignore")
-COST = .003
+COST = .003 + float(os.environ.get("LM_EXTRA", 0))      # LM_EXTRA：额外滑点
+NOGAP = bool(os.environ.get("LM_NOGAP"))               # 不用第二天开盘涨幅（前一晚就定好名单）
+QUICK = bool(os.environ.get("LM_QUICK"))
 G = {}
 
 
@@ -69,7 +71,7 @@ def acct(a):
             amt = min(eq / slots, cash)
             if amt < eq / slots * .5:
                 break
-            pos[j] = (amt / (O[d, j] * 1.00125), sd)
+            pos[j] = (amt / (O[d, j] * (1.00125 + COST - .003)), sd)
             cash -= amt
         for j in [j for j, x in pos.items() if x[1] == d]:
             cash += pos.pop(j)[0] * C[d, j] * .99825
@@ -79,7 +81,7 @@ def acct(a):
 
 def main():
     t0 = time.time()
-    K, F = pd.read_pickle(BASE / "short_cache.pkl"), pd.read_pickle(BASE / "flow_cache.pkl")
+    K, F = pd.read_pickle(BASE / os.environ.get("SHORT_CACHE", "short_cache.pkl")), pd.read_pickle(BASE / "flow_cache.pkl")
     f8 = lambda k: K[k].astype(np.float64)  # noqa: E731
     C, O, H, L, PC, V, r, LIM, T = f8("C"), f8("O"), f8("H"), f8("L"), f8("PC"), f8("V"), f8("r"), f8("LIM"), K["T"]
     dates, n = K["dates"], len(C)
@@ -140,13 +142,15 @@ def main():
     print(f"特征 {len(X) + len(MKT) + 1} 个  {time.time() - t0:.0f}s", flush=True)
     from anchor_vs_js import stats
     for lab, (S, mode) in EV.items():
+        if QUICK and lab != "涨停":
+            continue
         S = S & can
         S[:s0] = False
         S[n - 3:] = False
         ti, ji = np.nonzero(S)
         y, sd = exits(ti, ji, mode)
         y5, _ = exits(ti, ji, "fix5")
-        A = np.column_stack([x[ti, ji] for x in X.values()] + [gap[ti, ji]] + [x[ti] for x in MKT.values()]).astype(np.float32)
+        A = np.column_stack([x[ti, ji] for x in X.values()] + [gap[ti, ji] * (np.nan if NOGAP else 1)] + [x[ti] for x in MKT.values()]).astype(np.float32)
         A[~np.isfinite(A)] = np.nan
         ns = len(X) + 1
         names = list(X) + ["次日高开"] + list(MKT)
@@ -154,7 +158,7 @@ def main():
         w = (ti >= s_eval) & ok
         print(f"\n######## {lab}：{len(ti)} 次。不挑：2019–2022 {P(y[w & (ti < K_sp(dates))].mean())}，2023 至今 {P(y[w & (ti >= K_sp(dates))].mean())}；固定拿 5 天 {P(np.nanmean(y5[w]))}")
         pred = {}
-        for ver, cols in (("全部指标", slice(None)), ("只用个股指标", slice(0, ns)), ("只用大盘情绪", slice(ns, None))):
+        for ver, cols in (("全部指标", slice(None)), ("只用个股指标", slice(0, ns)), ("只用大盘情绪", slice(ns, None)))[: 1 if QUICK else 3]:
             p = np.full(len(ti), np.nan)
             for a in range(2019, 2027):
                 cut = int(dates.searchsorted(pd.Timestamp(f"{a}-01-01")))

@@ -2,10 +2,10 @@
 
 股票池：非 ST、上市满 60 天、20 日均成交额 ≥ 3000 万、流通市值 ≥ 10 亿、30 天内无大额解禁、非连续 4 季扣非亏损。
 调仓：已持有且仍在前 40 名的继续拿；跌出前 40 的卖出；空位由排名最高、未持有的补足 20 只。下一交易日开盘执行。
-回测（2017–2026，含分红、扣成本）：年化约 7.1%，最大回撤约 -24%，见 reports/factor_portfolio.md、reports/robustness.md。
+回测（2017–2026，含分红、扣成本）：年化约 9.3%，最大回撤约 -23%，见 reports/factor_portfolio.md、reports/robustness.md。
 
 小资金版（anchor.small）：同一个排名，只持有 5 只，跌出前 15 名才换，和大版同一天调仓。
-回测（2017–2026，含分红、扣成本）：年化约 10.5%，最大回撤约 -20%，见 reports/anchor_small.md。
+回测（2017–2026，含分红、扣成本）：年化约 11.9%，最大回撤约 -25%，见 reports/anchor_small.md。
 
 状态保存在 data/portfolio/：
   anchor.json / anchor_small.json                  当前持仓、上次调仓日期、本次变动

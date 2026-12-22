@@ -59,14 +59,14 @@
         再等买点（完整版新版 A，8 条全部满足）：周线向上；近 5 日最低价碰到 10 日线；近 5 日 RSI 最低值在 35~55；回调缩量（前 5 日均量 &lt; 前 20 日均量 × 0.8）；
         昨收在 60 日线 × 0.98 上方；今天收盘高于昨日最高价；重新站上 5 日线；量比 &gt; 1.2。</p>
       <p class="hint">买卖：信号日收盘确认，<b>第二天开盘买</b>（开盘涨停放弃）；收盘涨幅达到 <b>+20%</b> 或持有满 <b>12 周（60 个交易日）</b>，第二天开盘卖；不设止损；最多 5 只，每只占总资产 1/5。
-        回测（2017–2026，5 只持仓，含分红、已扣成本）：年化约 +11%（训练期 +8.5%，验证期 +14.3%），最大回撤约 −22%；增量检验两段为正但不显著，所以先做纸上交易。</p>
+        回测（2017–2026，5 只持仓，含分红、已扣成本）：年化约 +7.7%（训练期 +3.6%，验证期 +13.5%），最大回撤约 −24%（2026-12-22 修正换手率数据后的结果，之前写的 +11% 偏高）；增量检验两段为正但不显著，所以先做纸上交易。</p>
       <div class="tiles" id="js-tiles"></div>
       <h3>今天的买入信号</h3>
       <div class="tbl-wrap"><table id="js-buy"></table></div>
       <h3>观察：回调形态已满足，等放量站回 5 日线</h3>
       <div class="tbl-wrap"><table id="js-watch"></table></div>
       <details class="watch"><summary>对照版（去掉 60 日线）比上面多出的信号</summary>
-        <p class="hint">只在纸上交易里和正式规则对比，不是买入提示。回测账户年化更高（+13.5%，正式规则 +11.4%），但 2023 年以后每笔收益更低、回撤略大，见 <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/js_opt.md">测试报告</a>。</p>
+        <p class="hint">只在纸上交易里和正式规则对比，不是买入提示。回测账户年化更高（+12.9%，正式规则 +7.8%），回撤也略小，但 2023 年以后每笔平均收益更低，见 <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/js_opt.md">测试报告</a>。</p>
         <div class="tbl-wrap"><table id="js-no60"></table></div></details>
       <details class="watch"><summary>因子池全部股票（按综合排名）</summary><div class="tbl-wrap"><table id="js-pool"></table></div></details>
     </section>
@@ -90,7 +90,7 @@
         <p class="hint"><b>选股池</b>：非 ST、上市满 120 天、20 日均成交额 ≥ 3000 万、流通市值 20~500 亿；不含创业板、银行、煤炭、公用事业、交通运输、石油石化，不含净水回踩因子池。</p>
         <p class="hint"><b>排雷</b>：近 5 天有涨停、近 20 天有跌停，以及 20 日波动、单日最大涨幅、换手率各最高 20% 的剔除；连续 2 季以上扣非亏损、近 4 季合计亏损的也剔除。</p>
         <p class="hint"><b>打分</b>：扣非同比增量 ÷ 市值、20 日跌幅、60 日跌幅，三项等权，取前 20 名；再按名次每个行业取一只，买前 5 只。</p>
-        <p class="hint"><b>回测</b>（2017–2026，5 只，已扣成本）：按这里的挑法年化约 +12.8%（训练期 +11.4%，验证期 +14.9%），最大回撤约 −27%；如果从前 20 名里随机挑 5 只，中位约 +16.3%。约三分之二的次数赚钱。
+        <p class="hint"><b>回测</b>（2017–2026，5 只，已扣成本）：按这里的挑法年化约 +12.0%（训练期 +10.0%，验证期 +15.1%），最大回撤约 −27%；如果从前 20 名里随机挑 5 只，中位约 +15.6%。约三分之二的次数赚钱。
           <b>要打折看</b>：十年只有 53 次信号，规则又是从约 3760 种组合里挑出来的，所以先做纸上交易。详见
           <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/panic_value.md">核对报告</a>、<a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/combo_search.md">排列组合测试</a>。</p>
       </details>
@@ -125,7 +125,7 @@
       <p class="hint">每周五收盘，按 <b>20 日换手率从低到高</b>给全市场排名（已排除 ST、上市不满 60 天、20 日均成交额不足 3000 万、流通市值不足 10 亿、
         30 天内大额解禁、连续 4 季扣非亏损）。已持有的只要还在<b>前 40 名</b>就继续拿，跌出的卖出，空位由排名最高的补足 <b>20 只</b>，下周一开盘执行，等权持有。
         平时只更新价格和排名，不改名单。</p>
-      <p class="hint">回测 2017–2026（含分红、扣成本）：年化约 <b>+7.1%</b>（训练期 +2.4%，验证期 +14.7%），最大回撤约 <b>-24%</b>；同期大盘（市值前 300 等权，含分红）年化 +2.0%、最大回撤 -37%。
+      <p class="hint">回测 2017–2026（含分红、扣成本）：年化约 <b>+9.3%</b>（训练期 +4.9%，验证期 +16.2%），最大回撤约 <b>-23%</b>；同期大盘（市值前 300 等权，含分红）年化 +2.0%、最大回撤 -37%。
         持仓以银行、公用事业、交通运输等大盘股为主，属于防守型：熊市少跌、牛市少涨。详见 <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/robustness.md">稳健性检验</a>。</p>
       <div class="tiles" id="an-tiles"></div>
       <div class="filters"><label>计划投入金额（元）：<input id="an-cap" type="number" step="10000" min="0" style="width:140px"></label>
@@ -141,7 +141,7 @@
       <details class="watch"><summary>历史调仓记录</summary><div class="tbl-wrap"><table id="an-hist"></table></div></details>
       <h2 id="as-title">小资金版（5 只）</h2>
       <p class="hint">资金不够买齐 20 只时用（大约 10 万以下）：用同一个换手率排名，只持有 <b>5 只</b>，已持有的跌出<b>前 15 名</b>才换，空位由排名最高的补上；和大版同一天调仓，等权。
-        回测 2017–2026（含分红、扣成本）：年化约 <b>+10.5%</b>（训练期 +4.5%，验证期 +20.4%），最大回撤约 <b>-20%</b>，最差一年约 -13%。
+        回测 2017–2026（含分红、扣成本）：年化约 <b>+11.9%</b>（训练期 +6.9%，验证期 +20.1%），最大回撤约 <b>-25%</b>。
         只拿 5 只更集中（常有几只同是银行），单年波动比 20 只版大，多出来的收益主要来自 2023 年以后。详见 <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/anchor_small.md">小资金测试</a>。</p>
       <div class="tbl-wrap"><table id="as-hold"></table></div>
       <details class="watch"><summary>小资金版：本次调仓与历史记录</summary>

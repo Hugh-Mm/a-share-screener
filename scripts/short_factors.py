@@ -23,7 +23,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-CACHE = Path(os.environ.get("COMBO_CACHE", tempfile.gettempdir())) / "short_cache.pkl"
+CACHE = Path(os.environ.get("COMBO_CACHE", tempfile.gettempdir())) / os.environ.get("SHORT_CACHE", "short_cache.pkl")
 COST = 0.003
 HS = (2, 3, 5, 10)
 np.seterr(all="ignore")
@@ -47,6 +47,8 @@ def prep():
     im = store.read_meta("industry").drop_duplicates("code").set_index("code").industry.reindex(codes).fillna("?")
     nm = store.read_meta("universe").set_index("code")["name"].reindex(codes).fillna("")
     st = (nm.str.upper().str.contains("ST") | nm.str.contains("退")).values
+    if os.environ.get("KEEP_ST"):          # 稳健性检验：把"现在是 ST"的股票放回去（回测时并不知道它以后会 ST）
+        st = np.zeros(len(codes), bool)
     cy = np.array([x[2:5] in ("300", "301", "302") for x in codes])
     LIM = np.broadcast_to(np.array([sources.limit_pct(x, "") for x in codes]), (n, m)).copy()
     LIM[np.ix_(dates < pd.Timestamp("2020-08-24"), cy)] = 0.10

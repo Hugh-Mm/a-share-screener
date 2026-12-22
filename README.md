@@ -21,11 +21,11 @@
 空位由排名最高的补足；下一交易日开盘执行。周五休市时，距上次调仓满 7 天的那次收盘补做。平时每小时只更新价格和排名。
 
 - 当前持仓与每次调仓记录：`data/portfolio/anchor.json`、`data/portfolio/anchor_history.csv`
-- 回测（2017–2026，含分红、扣成本）：年化约 +7.1%（训练期 +2.4%，验证期 +14.7%），最大回撤约 -24%；同期市值前 300 等权含分红年化 +2.0%、回撤 -37%。
+- 回测（2017–2026，含分红、扣成本）：年化约 +9.3%（训练期 +4.9%，验证期 +16.2%），最大回撤约 -23%；同期市值前 300 等权含分红年化 +2.0%、回撤 -37%。
   见 [`reports/factor_portfolio.md`](reports/factor_portfolio.md)、[`reports/robustness.md`](reports/robustness.md)、[`reports/factor_test.md`](reports/factor_test.md)
 - 持仓以银行、公用事业、交通运输等大盘股为主，属于防守型：熊市少跌、牛市少涨；依赖"大盘红利低波"风格。参数在 `config.yaml` 的 `anchor`。
 - **小资金版（5 只）**：买不齐 20 只时用（约 10 万以下）。同一个排名，只持有 5 只，跌出前 15 名才换，和大版同一天调仓。
-  回测（含分红、扣成本）年化约 +10.5%、最大回撤约 -20%，但更集中、单年波动更大，见 [`reports/anchor_small.md`](reports/anchor_small.md)。
+  回测（含分红、扣成本）年化约 +11.9%、最大回撤约 -25%，但更集中、单年波动更大，见 [`reports/anchor_small.md`](reports/anchor_small.md)。
   状态：`data/portfolio/anchor_small.json`、`anchor_small_history.csv`；参数在 `anchor.small`。
 
 ## 净水回踩
@@ -37,7 +37,7 @@
   收盘高于昨日最高、重新站上 5 日线、量比 > 1.2），且当天在因子池里。
 - **买卖**：第二天开盘买；收盘涨幅 ≥ +20% 或持有满 60 个交易日，第二天开盘卖；不设止损；最多 5 只等权。
 - 依据：[`reports/a2_increment.md`](reports/a2_increment.md)、[`reports/small_account.md`](reports/small_account.md)、
-  [`reports/a2_ablation.md`](reports/a2_ablation.md)。回测增量不显著，先做纸上交易。
+  [`reports/a2_ablation.md`](reports/a2_ablation.md)。回测年化约 +7.7%、最大回撤约 -24%，增量不显著，先做纸上交易。
 
 ## 独立思考
 
@@ -46,7 +46,7 @@
 - **时机**：流动性够的非 ST 股票里，当天跌停 ≥ **50 家**；第二天开盘买，持有 10 个交易日卖出，一轮卖完才开下一轮。
 - **选股**：流通市值 20~500 亿，不含创业板和银行、煤炭、公用事业、交运、石油石化；剔除近期炒热、近期跌停、连亏 2 季以上、近 4 季亏损的；
   按扣非同比增量 ÷ 市值、20 日跌幅、60 日跌幅等权打分取前 20 名，再按名次每个行业取一只，买前 5 只。
-- 回测年化约 +12.8%、最大回撤约 -27%，但十年只有 53 次信号，先做纸上交易。见 [`reports/panic_value.md`](reports/panic_value.md)、[`reports/combo_search.md`](reports/combo_search.md)。
+- 回测年化约 +12.0%、最大回撤约 -27%，但十年只有 53 次信号，先做纸上交易。见 [`reports/panic_value.md`](reports/panic_value.md)、[`reports/combo_search.md`](reports/combo_search.md)。
 
 ## 纸上交易
 
