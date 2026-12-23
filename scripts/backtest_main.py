@@ -6,7 +6,9 @@
   压舱石    120 日换手最低的 3 只，跌出前 9 名才换，每 4 周调仓
   三策略组合 资金平分成 3 份，每年重新平分一次；压舱石轮流用 4 个起始周，跑 200 次取中位
   两策略组合 去掉静水回踩，只有独立思考和压舱石两份，其他一样
-成本都按佣金 0.025%×2、印花税 0.05%、滑点 0.1%×2。股票池不含已退市股，结果偏乐观。
+成本都按佣金 0.025%×2、印花税 0.05%、滑点 0.1%×2。
+2026-12-23 起正式结果用 `python scripts/oos_test.py publish` 生成：放回 2017 年以来退市的股票，也不再用"现在的名字"排除 ST（那是偷看未来）。
+直接跑本文件得到的是旧口径（没有退市股、按现在的名字排除 ST），独立思考会虚高约 8 个点。
 "换一换条件"只看结果稳不稳，不用来改规则（规则冻结到 2027-06-22）。
 
 要先有两个缓存（目录由环境变量 COMBO_CACHE 指定，合计约 3.5GB，所以不放在云端的回测工作流里跑）：
@@ -39,6 +41,7 @@ RUNS, RUNS_TEST = 200, 60
 HELD = "还拿着"
 np.seterr(all="ignore")
 G = {}
+OOS = None            # 2011–2016 样本外结果，由 oos_test.py publish 填
 
 
 def summ(cv, d, **kw):
@@ -209,7 +212,7 @@ def main():
     print(f"独立思考 {time.time() - t0:.0f}s", flush=True)
     mx = block("MX", "三策略组合", summ(combo(d, jc, dc, ac), d, n_year=None, buys_year=bt.r4(sum(x["summary"]["buys_year"] for x in (js, dl, an)), 1)), d)
     m2 = block("M2", "两策略组合", summ(combo(d, None, dc, ac), d, n_year=None, buys_year=bt.r4(sum(x["summary"]["buys_year"] for x in (dl, an)), 1)), d)
-    out = {"period": [str(d[0].date()), str(d[-1].date())], "runs": RUNS, "equity_dates": [x.strftime("%Y-%m-%d") for x in d], "strategies": [mx, m2, js, dl, an]}
+    out = {"period": [str(d[0].date()), str(d[-1].date())], "runs": RUNS, "equity_dates": [x.strftime("%Y-%m-%d") for x in d], "strategies": [mx, m2, js, dl, an], **({"oos": OOS, "delisted": True} if OOS else {})}
     f = ROOT / "reports" / "backtest_main.json"
     f.write_text(json.dumps(out, ensure_ascii=False, default=float, separators=(",", ":")), encoding="utf-8")
     pc = bt.pc
@@ -217,6 +220,10 @@ def main():
     line = lambda n, x: f"| {n} | {pc(x['cagr'])} | {pc(x['train'])} | {pc(x['valid'])} | {pc(x['mdd'], 0)} | {x['sharpe']:.2f} |"  # noqa: E731
     L = [f"# 三个主策略和组合的回测 {out['period'][0]} ~ {out['period'][1]}", "", "规则是从几百到一千多种方案里挑出来的第一名，**实际要打折看**。做法见 `scripts/backtest_main.py`。", ""] + head
     L += [line(x["name"], x["summary"]) for x in out["strategies"]]
+    if OOS:
+        L += ["", f"股票池含 2017 年以来退市的股票；ST 按当时的价格推断，不用现在的名字。旧口径（不含退市股）是三策略组合 +20.6%、独立思考 +29.7%，偏高。", "",
+              f"## 规则没见过的六年 {OOS['period'][0]} ~ {OOS['period'][1]}", "", "规则全部是用 2017 年以后的数据挑的，这六年没有参与过。简单做法 = 低波动、低换手、低市净率三项排名，拿 20 只，4 周调一次（`scripts/oos_simple.py`）。", "",
+              "| 方案 | 年化 | 2011–2013 | 2014–2016 | 最大回撤 | 夏普 |", "| --- | --- | --- | --- | --- | --- |"] + [line(x["name"], x) for x in OOS["rows"]]
     L += ["", "## 逐年", "", "| 年份 | " + " | ".join(x["name"] for x in out["strategies"]) + " |", "| --- |" + " --- |" * 5]
     L += [f"| {y} | " + " | ".join(pc(x["yearly"][y]) for x in out["strategies"]) + " |" for y in mx["yearly"]]
     for x in (js, dl, an):

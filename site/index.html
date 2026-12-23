@@ -39,6 +39,7 @@
         <button role="tab" data-tab="turn">扭亏股</button>
         <button role="tab" data-tab="signals">测试区</button>
         <button role="tab" data-tab="bt">回测</button>
+        <button role="tab" data-tab="books">读书</button>
       </div>
     </div>
     <div class="group" data-for="strat">
@@ -75,7 +76,7 @@
         再等买点（7 条全部满足）：周线向上；近 5 日最低价碰到 10 日线；近 5 日 RSI 最低值在 35~55；回调缩量（前 5 日均量 &lt; 前 20 日均量 × 0.8）；
         今天收盘高于昨日最高价；重新站上 5 日线；量比 &gt; 1.2。</p>
         <p class="hint">买卖：信号日收盘确认，<b>第二天开盘买</b>（开盘涨停放弃）；收盘涨幅达到 <b>+25%</b> 或持有满 <b>12 周（60 个交易日）</b>，第二天开盘卖；不设止损；最多 5 只，每只占总资产 1/5。
-        2026-12-22 起换成回测收益最高的方案（去掉"60 日线上方"、止盈从 +20% 改为 +25%）。回测（2017–2026，5 只，已扣成本）：年化约 +14.5%（训练期 +13.7%，验证期 +15.1%），最大回撤约 −24%。这是约 950 种方案里的第一名，要打折看，详见 <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/best_grid.md">方案比较</a>。</p>
+        2026-12-22 起换成回测收益最高的方案（去掉"60 日线上方"、止盈从 +20% 改为 +25%）。回测（2017–2026，5 只，已扣成本）：年化约 +15.3%，最大回撤约 −22%。这是约 950 种方案里的第一名；放到没见过的 2011–2016 年，<b>年化只有 +0.2%，最大回撤 −53%</b>。详见 <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/best_grid.md">方案比较</a>。</p>
       </details>
     </section>
 
@@ -97,8 +98,8 @@
         <p class="hint"><b>选股池</b>：非 ST、上市满 120 天、20 日均成交额 ≥ 3000 万、流通市值 20~500 亿；不含创业板、银行、煤炭、公用事业、交通运输、石油石化，不含静水回踩因子池。</p>
         <p class="hint"><b>排雷</b>：连续 2 季以上扣非亏损、近 4 季合计亏损的剔除。</p>
         <p class="hint"><b>打分</b>：扣非同比增量 ÷ 市值、20 日跌幅、60 日跌幅，三项等权，直接买前 5 名，后面 15 名是替补。</p>
-        <p class="hint"><b>回测</b>（2017–2026，5 只，已扣成本）：2026-12-22 起换成收益最高的方案，年化约 +29.7%（训练期 +32.2%，验证期 +25.5%），最大回撤约 −30%；从前 20 名里随机挑 5 只，中位约 +23%。
-          <b>要打折看</b>：这是 1000 多种方案里的第一名，十年只有约 71 次信号；"5 日跌 5%"换成 4%、6%、7% 时收益会低很多，实际很难做到这个数。详见
+        <p class="hint"><b>回测</b>（2017–2026，5 只，已扣成本）：2026-12-22 起换成收益最高的方案，年化约 +22.0%，最大回撤约 −33%；从前 20 名里随机挑 5 只，中位约 +20%。以前写的 +29.7% 偏高：没算退市的股票，还按“现在是不是 ST”排除，等于偷看了结果。
+          <b>要打折看</b>：这是 1000 多种方案里的第一名，十年只有约 75 次信号；放到没见过的 2011–2016 年，<b>年化 −0.8%，最大回撤 −47%</b>。详见
           <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/best_grid.md">方案比较</a>。</p>
       </details>
     </section>
@@ -125,7 +126,7 @@
         <details class="watch" id="pp-rec-no" hidden></details>
         <div id="pp-tier-box">
           <h3 id="pp-tier-t"></h3>
-          <p class="hint">2017 年至今的回测，在 3 千到 100 万之间按几档算好再估算。收益都是从很多方案里挑出来的，<b>实际要打折看</b>。</p>
+          <p class="hint">2017 年至今的回测，在 3 千到 100 万之间按几档算好再估算。收益都是从很多方案里挑出来的，<b>实际要打折看</b>。这张表还没算退市的股票，年化大约高估 2~4 个点。</p>
           <div class="tbl-wrap"><table id="pp-bt"></table></div>
         </div>
         <h3>按这个金额模拟下来</h3>
@@ -181,7 +182,7 @@
         <p class="hint">按 <b>120 日平均换手率从低到高</b>给全市场排名（已排除 ST、上市不满 60 天、20 日均成交额不足 3000 万、流通市值不足 10 亿、30 天内大额解禁、
         连亏 2 季以上、近 4 季合计亏损）。等权持有 <b>3 只</b>；已持有的只要还在<b>前 9 名</b>就继续拿，跌出的卖出，由排名最高的补上。
         <b>每 4 周</b>的周五收盘调一次仓，下一交易日开盘执行；平时只更新价格和排名。</p>
-        <p class="hint">2026-12-22 起换成回测收益最高的方案。回测 2017–2026（含分红、扣成本）：年化约 <b>+17.1%</b>（训练期 +11.3%，验证期 +26.5%），最大回撤约 <b>−22%</b>。
+        <p class="hint">2026-12-22 起换成回测收益最高的方案。回测 2017–2026（含分红、扣成本）：年化约 <b>+17.5%</b>，最大回撤约 <b>−22%</b>；放到没见过的 2011–2016 年，<b>年化 +0.5%，最大回撤 −34%</b>。
         <b>要打折看</b>：这是 1872 种方案里的第一名；调仓起始周换一换，年化在 +13.2%~+17.1%、回撤在 −22%~−32% 之间；只拿 3 只，单只股票影响很大。详见 <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/best_grid.md">方案比较</a>。</p>
       </details>
     </section>
@@ -317,7 +318,13 @@
       <div class="note">这一页测的都是<b>现行规则</b>。三个主策略和 A、B、C 都是从几百到一千多种方案里挑出来的第一名，<b>实际要打折看</b>；A、B、C 逐年滚动检验没有显示出稳定的额外收益。详见
         <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/backtest_main.md">主策略的回测</a>、
         <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/abc_mix.md">搭配测试</a>、
-        <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/backtest_old_rules.md">旧规则的回测</a>。股票池不含已退市股，结果偏乐观。</div>
+        <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/backtest_old_rules.md">旧规则的回测</a>。主策略已算上 2017 年以来退市的股票；A、B、C 还没算，偏乐观。</div>
+      <div class="oos-box" hidden>
+      <h2>换成没见过的年份</h2>
+      <p class="hint">规则全是用 2017 年以后的数据挑的。2026-12-23 补了 2011–2016 年的数据，规则一个字没改，再考一次。表里是每年平均收益和最大回撤，都扣了成本。</p>
+      <div class="tbl-wrap"><table class="oos"></table></div>
+      <p class="hint after">“简单做法”不挑买点：按波动小、换手低、市净率低排名，拿 20 只，4 周调一次。</p>
+      </div>
       <h2>选股标准对比</h2>
       <p class="hint" id="cmp-hint"></p>
       <div class="tbl-wrap"><table id="bt-cmp"></table></div>
@@ -350,6 +357,41 @@
         <div><div id="bt-rank-box"><h4>按优先顺序</h4><div class="tbl-wrap"><table id="bt-rank"></table></div></div>
              <h4 id="bt-reason-t"></h4><div class="tbl-wrap"><table id="bt-reason"></table></div></div>
       </div>
+    </section>
+    <!-- 读书 -->
+    <section id="tab-books" class="tab">
+      <h2>老书里的话，拿我们的数据对一遍</h2>
+      <p class="hint">下载了 10 本老书和《史记·货殖列传》的原文，按主题查着读，没有逐页通读。除了第二句，引文都对过原书；外文是自己译的。还在版权期的书只看了公开摘录。</p>
+      <div class="oos-box" hidden>
+      <h3>漏得最大的一点：没拿没见过的年份考过</h3>
+      <p class="hint">每年平均收益和最大回撤，都扣了成本。规则是用 2017 年以后的数据挑的，2011–2016 年没参与过。</p>
+      <div class="tbl-wrap"><table class="oos"></table></div>
+      <p class="hint after"><b>方向是真的，花样靠不住。</b>买冷清、便宜、波动小的股票，两段时间都管用；后面加的精挑买点、只拿三五只、恐慌日打分，在没见过的年份里几乎没多赚钱。那六年小公司大涨，全市场平均一年也涨了约 10%，所以简单做法只是跟上了平均，不是大赢。“简单做法”：按波动小、换手低、市净率低排名，拿 20 只，4 周调一次。</p>
+      </div>
+      <h3>十句话</h3>
+      <ol class="sayings">
+        <li><blockquote class="quote">股市里没有新鲜事。今天发生的，以前发生过，以后还会再发生。<cite>《股票大作手回忆录》第一章，1923</cite></blockquote>
+          <p>我们的回测从 2017 年开始，没见过 2015 年股灾。补上以后，三策略组合最大回撤从 −14% 变成 <b>−43%</b>，最长三年半没创新高。</p></li>
+        <li><blockquote class="quote">一边回测一边找规则，就像酒后开车。<cite>洛佩斯·德·普拉多，《金融机器学习》第十一章，2018（公开摘录）</cite></blockquote>
+          <p>每个策略都是几百到一千多种方案里的第一名。换到没见过的年份，三个都接近零。所以规则继续冻结，也不拿这六年去重新调。</p></li>
+        <li><blockquote class="quote">要是大家把炒股看成每年赚 12%，而不是每周赚 50%，长远的结果会好得多。<cite>纳尔逊整理的道氏文章，《股票投机 ABC》第十二章，1902</cite></blockquote>
+          <p>简单做法 16 年平均每年约 +8.7%，沪深300 是 +1.3%。能长期做到个位数，已经很好。</p></li>
+        <li><blockquote class="quote">恐慌的本质，就是把所有做得太大的人扫出局。<cite>《股票投机 ABC》第二十章，1902</cite></blockquote>
+          <p>不借钱；只放亏一半也不影响生活的钱。2011–2016 年里随便挑一天进场拿一年，<b>46% 的时候是亏的</b>。</p></li>
+        <li><blockquote class="quote">恐慌时亏大钱，主要是因为手里没留够能动用的钱。<cite>塞尔登，《股市心理学》第六章，1912</cite></blockquote>
+          <p>三策略组合平均有 <b>27% 的钱闲着</b>等机会。放货币基金或国债逆回购，按年息 1%~1.5% 算，每年多 0.3~0.5 个点，不用改规则。</p></li>
+        <li><blockquote class="quote">贵上极则反贱，贱下极则反贵。贵出如粪土，贱取如珠玉。<cite>计然，《史记·货殖列传》</cite></blockquote>
+          <p>这是我们唯一两段都站得住的本事：冷清又便宜的那 10% 股票，两段都比全市场每年多涨 5~6 个点（没扣成本）。</p></li>
+        <li><blockquote class="quote">人弃我取，人取我与。<cite>白圭，《史记·货殖列传》</cite></blockquote>
+          <p>对，但不是每次都灵。独立思考在恐慌后买，2017 年以后平均每笔 +3.1%；2011–2016 年只有 +0.3%，那时恐慌过后大盘平均也没怎么反弹。</p></li>
+        <li><blockquote class="quote">一百个人里有九十九个，最大的毛病是高的时候看多，低的时候看空。<cite>塞尔登，《股市心理学》第八章，1912</cite></blockquote>
+          <p>换策略也一样。15 年里，去年的第一名今年还是第一的有 4 年，<b>垫底的有 5 年</b>。每年全押去年最好的，收益和老实平分一样（+13.8%），最差一年却从 −6% 变成 −11%。</p></li>
+        <li><blockquote class="quote">亏的卖掉，赚的留着。<cite>《股票大作手回忆录》第十二章，1923</cite></blockquote>
+          <p>这条和我们相反：我们不设止损。它说的是追涨，我们买的是跌下来的，测过加止损更差。代价是单只会很难看，最惨一笔 −42%，只能靠多拿几只来分散。</p></li>
+        <li><blockquote class="quote">模拟交易几乎谁都能赚钱，因为不用冒任何风险。<cite>威科夫，《盘口研究》，1910</cite></blockquote>
+          <p>纸上账户不算数。真要放钱，先放一小部分，用“有没有照规则做”核对几个月，再决定加不加。</p></li>
+      </ol>
+      <p class="hint">原文、出处、算法和没读到的书，见 <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/books_review.md">完整报告</a>。</p>
     </section>
   </main>
 

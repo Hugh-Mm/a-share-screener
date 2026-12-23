@@ -121,11 +121,11 @@
   }
 
   // ---------------------------------------------------------------- 选股策略：卡片 + 待执行的单子
-  // 回测数字换方案时一起改（来源 reports/best_grid.md）
+  // 回测数字换方案时一起改（来源 reports/backtest_main.md）。old：规则没见过的 2011–2016；mdd：两段里更大的回撤
   const STRAT = {
-    js: { book: "JS", name: "静水回踩", idea: "冷清、便宜的股票，缩量回调后放量站稳时买", ret: 0.145, mdd: -0.237 },
-    duli: { book: "DL", name: "独立思考", idea: "平时空仓，大盘恐慌时买业绩改善、跌得多的", ret: 0.297, mdd: -0.300 },
-    anchor: { book: "AN", name: "压舱石", idea: "长期持有换手率最低的 3 只，每 4 周检查一次", ret: 0.171, mdd: -0.218 },
+    js: { book: "JS", name: "静水回踩", idea: "冷清、便宜的股票，缩量回调后放量站稳时买", ret: 0.153, old: 0.002, mdd: -0.527 },
+    duli: { book: "DL", name: "独立思考", idea: "平时空仓，大盘恐慌时买业绩改善、跌得多的", ret: 0.220, old: -0.008, mdd: -0.472 },
+    anchor: { book: "AN", name: "压舱石", idea: "长期持有换手率最低的 3 只，每 4 周检查一次", ret: 0.175, old: 0.005, mdd: -0.336 },
   };
   const bookOf = (k) => ((D.paper && D.paper.books) || []).find((b) => b.key === k);
   function stateOf(k) {            // [大字, 小字, 是否需要操作]
@@ -153,7 +153,7 @@
         <span class="card-idea">${m.idea}</span>
         <span class="card-state${act ? " act" : ""}">${big}</span>
         <span class="card-sub">${small}</span>
-        <span class="card-nums"><span>回测年化 <b>${pct(m.ret, 1)}</b></span><span>最大回撤 <b>${pct(m.mdd, 0)}</b></span>` +
+        <span class="card-nums"><span title="规则就是用这段数据挑的">年化·2017 起 <b>${pct(m.ret, 1)}</b></span><span title="规则没见过的年份">2011–2016 <b>${pct(m.old, 1)}</b></span><span>最大回撤 <b>${pct(m.mdd, 0)}</b></span>` +
         `<span>纸上收益 <b class="${b ? updn(b.ret) : ""}">${b ? pct(b.ret, 2) : "-"}</b></span></span></button>`;
     }).join("");
     $$("#st-cards .card").forEach((c) => { c.onclick = () => switchTab(c.dataset.tab); });
@@ -230,8 +230,8 @@
   const PDOT = { M2: true };       // 用点线的账户：两策略组合和三策略组合同色，靠点线区分
   const COMBO = { MX: ["三策略组合", ["JS", "DL", "AN"]], M2: ["两策略组合", ["DL", "AN"]] };       // 和 config 的 paper.combos 一致
   const COMBO_BT = {
-    MX: '回测（2017 年至今）：年化 +20.6%，最大回撤 −15%；假设每个策略以后只能赚到一半，约 +11%，回撤约 −23%。<b>请按打折后的数字看。</b>详见 <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/review_20261223.md">复盘报告</a>。',
-    M2: '三策略组合去掉静水回踩，2026-12-23 加进来并排比较，2027-06-22 冻结期结束时再决定用哪个。回测（2017 年至今）：年化 +23.1%，最大回撤 −16%；假设每个策略以后只能赚到一半，约 +11%，回撤约 −23%。钱更集中在独立思考和压舱石上：独立思考的收益要是掉一半以上，三策略组合会更好。',
+    MX: '回测（2017 年至今）：年化 +18.2%，最大回撤 −14%。但规则就是用这段数据挑的；放到没见过的 2011–2016 年，<b>年化只有 +1.4%，最大回撤 −43%</b>。以后多半落在两者之间，只用亏一半也不影响生活的钱。详见“研究”里的“读书”。',
+    M2: '三策略组合去掉静水回踩，2026-12-23 加进来并排比较，2027-06-22 冻结期结束时再决定用哪个。回测（2017 年至今）：年化 +19.1%，最大回撤 −16%；放到没见过的 2011–2016 年，年化 +1.9%，最大回撤 −38%。两段都和三策略组合差不多。',
   };
   function renderPaper() {
     if (paperDone) return;
@@ -1188,9 +1188,22 @@
   let btDone = false;
   function btOf(k) { return ((BT && BT.strategies) || []).concat((BM && BM.strategies) || []).find((x) => x.key === k) || null; }
   const btColor = (k) => css(k === "O" ? "--text-primary" : PCOL[k] || "--text-secondary");       // 颜色和成绩页一致
+  /** 两段对照：规则没见过的 2011–2016，和拿来挑规则的 2017 至今（回测页、读书页共用） */
+  function drawOos() {
+    const O = BM && BM.oos;
+    $$(".oos-box").forEach((d) => { d.hidden = !O; });
+    if (!O) return;
+    $$(".oos").forEach((t) => {
+      t._sort = null;
+      table(t, [{ k: "name", t: "做法", left: true },
+        { k: "cagr", t: "2011–2016", tip: "年化", f: (x) => pct(x.cagr, 1), cls: (x) => updn(x.cagr) }, { k: "mdd", t: "回撤", tip: "最大回撤", f: (x) => pct(x.mdd, 0) },
+        { k: "nc", t: "2017 至今", tip: "年化", f: (x) => pct(x.now.cagr, 1), sv: (x) => x.now.cagr, cls: (x) => updn(x.now.cagr) }, { k: "nm", t: "回撤", tip: "最大回撤", f: (x) => pct(x.now.mdd, 0), sv: (x) => x.now.mdd }], O.rows);
+    });
+  }
   function renderBT() {
     if (btDone) return;
     btDone = true;
+    drawOos();
     if (!BT || !BT.strategies || !BT.slots) { $("#cmp-hint").textContent = "还没有回测数据。"; return; }
     const main = (BM && BM.strategies) || [], test = BT.strategies.filter((x) => x.key !== "O").concat(btOf("O")), all = main.concat(test);
     const label = (x) => (x.key === "O" ? "原规则（对照）" : x.name);
@@ -1270,7 +1283,7 @@
 
   // ---------------------------------------------------------------- 板块与子页
   const STRATS = ["js", "duli", "anchor"];           // 三个策略的子页，共用上面的三张卡片
-  const GROUPS = { hold: ["hold"], paper: ["paper"], study: [...STRATS, "market", "all", "turn", "signals", "bt"] };
+  const GROUPS = { hold: ["hold"], paper: ["paper"], study: [...STRATS, "market", "all", "turn", "signals", "bt", "books"] };
   const groupOf = (t) => Object.keys(GROUPS).find((g) => GROUPS[g].includes(t));
   const lastOf = {};                // 每个板块上次看的子页
   let cur = "hold";
@@ -1281,13 +1294,14 @@
     $$(".group").forEach((d) => d.classList.toggle("on", d.dataset.for === g || d.dataset.for === "strat" && STRATS.includes(cur)));
     $$(".group [data-tab]").forEach((b) => set(b, b.dataset.tab === cur || "strat" in b.dataset && STRATS.includes(cur)));
     $$(".tab").forEach((t) => t.classList.toggle("on", t.id === "tab-" + cur));
+    $$(".group.on .seg .on").forEach((b) => { const q = b.parentElement; if (q.scrollWidth > q.clientWidth) q.scrollLeft = b.offsetLeft - q.offsetLeft - 40; });      // 手机上子页签放不下时，把选中的滚到看得见的地方
   }
   function switchTab(name) {
     if (!groupOf(name)) name = "hold";
     cur = name;
     lastOf[groupOf(name)] = name;
     markTabs();
-    if (D) ({ market: renderMarket, bt: renderBT, paper: renderPaper, duli: drawDuli, hold: renderHold }[name] || (() => {}))();
+    if (D) ({ market: renderMarket, bt: renderBT, books: drawOos, paper: renderPaper, duli: drawDuli, hold: renderHold }[name] || (() => {}))();
     history.replaceState(null, "", "#" + name);
   }
   $$(".tabs button").forEach((b) => { b.onclick = () => switchTab(lastOf[b.dataset.group] || GROUPS[b.dataset.group][0]); });

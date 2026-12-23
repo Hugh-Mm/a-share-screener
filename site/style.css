@@ -51,6 +51,7 @@ h4 { font-size: 15px; font-weight: 700; margin: 4px 0; }
 main > :first-child, main h2:first-child { margin-top: 0; }
 .sub, .hint, .count { color: var(--text-secondary); font-size: 14px; }
 .hint { margin: 0 0 12px; max-width: 100ch; line-height: 1.6; }
+.hint.after { margin-top: 12px; }
 .hint b { color: var(--text-primary); }
 .up { color: var(--up); }
 .down { color: var(--down); }
@@ -105,7 +106,7 @@ button.sm { padding: 3px 10px; font-size: 13px; }
 .card-idea, .card-sub { color: var(--text-secondary); font-size: 14px; }
 .card-state { font-size: 30px; font-weight: 700; line-height: 1.25; margin-top: 16px; }
 .card-state.act { color: var(--up); }
-.card-nums { display: flex; flex-wrap: wrap; gap: 4px 32px; margin-top: auto; padding-top: 16px; font-size: 13px; color: var(--text-secondary); }
+.card-nums { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-top: auto; padding-top: 16px; font-size: 13px; color: var(--text-secondary); }
 .card-nums span { display: grid; }
 .card-nums b { font-size: 18px; font-weight: 700; color: var(--text-primary); }
 .card-nums b.up { color: var(--up); }
@@ -136,6 +137,11 @@ button.sm { padding: 3px 10px; font-size: 13px; }
 p.warn, .todo-list + .warn { white-space: normal; padding: 8px 12px; border-radius: 8px; margin: 0 0 8px; max-width: 100ch; }
 .none { font-size: 20px; margin: 4px 0 10px; }
 .quote { margin: 8px 0 14px; padding-left: 14px; border-left: 3px solid var(--border); font-size: 15px; max-width: 60ch; }
+@media (max-width: 640px) { .oos th, .oos td { padding-inline: 6px; font-size: 13.5px; } }
+.sayings { list-style: none; margin: 0 0 16px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); gap: 24px 40px; }
+.sayings .quote { margin: 0 0 8px; font-weight: 600; }
+.sayings cite { font-weight: 400; }
+.sayings p { margin: 0; padding-left: 17px; max-width: 60ch; font-size: 14.5px; line-height: 1.65; }
 .quote cite { display: block; font-style: normal; font-size: 13px; color: var(--text-secondary); }
 ul.plain { margin: 4px 0 8px; padding-left: 18px; font-size: 14px; color: var(--text-secondary); max-width: 100ch; }
 #hold-bk { width: 100%; font: 12px/1.4 ui-monospace, monospace; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
