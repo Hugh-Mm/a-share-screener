@@ -151,7 +151,7 @@
       <div class="tiles" id="pp-tiles"></div>
       <div id="pp-combo">
         <h3>三份资金</h3>
-        <p class="hint" id="pp-combo-bt">回测（2017 年至今）：年化 +20.3%，最大回撤 −15%；假设每个策略以后只能赚到一半，约 +11%，回撤约 −23%。<b>请按打折后的数字看。</b>详见
+        <p class="hint" id="pp-combo-bt">回测（2017 年至今）：年化 +20.6%，最大回撤 −15%；假设每个策略以后只能赚到一半，约 +11%，回撤约 −23%。<b>请按打折后的数字看。</b>详见
           <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/review_20261223.md">复盘报告</a>。</p>
         <div class="tbl-wrap"><table id="pp-parts"></table></div>
       </div>
@@ -307,14 +307,19 @@
 
     <!-- 回测 -->
     <section id="tab-bt" class="tab">
-      <div class="note">这一页测的是<b>现行规则</b>，和“测试区”的名单是同一套。A、B、C 的条件是从一千多种搭配里挑出来的，逐年滚动检验没有显示出稳定的额外收益，<b>实际要打折看</b>。详见
+      <div class="note">这一页测的都是<b>现行规则</b>。三个主策略和 A、B、C 都是从几百到一千多种方案里挑出来的第一名，<b>实际要打折看</b>；A、B、C 逐年滚动检验没有显示出稳定的额外收益。详见
+        <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/backtest_main.md">主策略的回测</a>、
         <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/abc_mix.md">搭配测试</a>、
         <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/backtest_old_rules.md">旧规则的回测</a>。股票池不含已退市股，结果偏乐观。</div>
       <h2>选股标准对比</h2>
       <p class="hint" id="cmp-hint"></p>
       <div class="tbl-wrap"><table id="bt-cmp"></table></div>
       <h2>账户净值</h2>
-      <p class="hint">起始为 1。每条线取多次模拟里年化居中的那一次。</p>
+      <p class="hint">起始为 1，每条线取多次模拟里年化居中的那一次。纵轴是对数刻度：同样的涨幅，不管在高处还是低处，看起来一样高。</p>
+      <div class="seg" id="bt-view" role="tablist" aria-label="看哪一组">
+        <button role="tab" data-v="main">主策略</button>
+        <button role="tab" data-v="test">A、B、C</button>
+      </div>
       <div class="legend" id="bt-legend"></div>
       <div class="chart" id="bt-chart"></div>
       <h2>逐年收益</h2>
@@ -322,18 +327,21 @@
       <h2>单个标准的明细</h2>
       <div class="filters"><label>查看：<select id="bt-pick"></select></label></div>
       <div id="bt-rules">
+        <div id="bt-steps-box">
         <h3>从旧规则到现行规则，一步步改</h3>
         <div class="tbl-wrap"><table id="bt-steps"></table></div>
-        <h3>去掉某一个条件会怎样</h3>
-        <p class="hint">比现行规则低，说明这个条件有用；差 2 个点以内基本是运气，不能当真。</p>
+        </div>
+        <h3 id="bt-drop-t"></h3>
+        <p class="hint" id="bt-drop-h"></p>
         <div class="tbl-wrap"><table id="bt-drop"></table></div>
       </div>
       <h3>逐笔统计</h3>
       <p class="hint" id="bt-trades"></p>
-      <div class="grid2">
+      <div id="bt-list-box" hidden><div class="tbl-wrap"><table id="bt-list"></table></div></div>
+      <div class="grid2" id="bt-group-box">
         <div><h4>按年份</h4><div class="tbl-wrap"><table id="bt-year"></table></div></div>
-        <div><h4>按优先顺序</h4><div class="tbl-wrap"><table id="bt-rank"></table></div>
-             <h4>按卖出原因</h4><div class="tbl-wrap"><table id="bt-reason"></table></div></div>
+        <div><div id="bt-rank-box"><h4>按优先顺序</h4><div class="tbl-wrap"><table id="bt-rank"></table></div></div>
+             <h4 id="bt-reason-t"></h4><div class="tbl-wrap"><table id="bt-reason"></table></div></div>
       </div>
     </section>
   </main>

@@ -33,7 +33,7 @@
 
 - 开盘涨停买不进、一字跌停卖不出、停牌顺延；100 股取整；扣佣金、印花税、滑点；收益按复权价算（分红不算亏损）。
 - 静水回踩最多 5 只，+25% 或满 12 周卖出；A/B/C 是 +20% 或满 12 周；压舱石跟随自己的调仓；独立思考持有 10 个交易日。
-- **三策略组合**（2026-12-22 收盘开始）：100 万平分给静水回踩、独立思考、压舱石，每份按各自规则单独下单，每 12 个月重新平分一次（只转现金）。回测年化 +20.3%、最大回撤 −15%；每个策略打对折后约 +11% / −23%，见 [`reports/review_20261223.md`](reports/review_20261223.md)。
+- **三策略组合**（2026-12-22 收盘开始）：100 万平分给静水回踩、独立思考、压舱石，每份按各自规则单独下单，每 12 个月重新平分一次（只转现金）。回测年化 +20.6%、最大回撤 −15%；每个策略打对折后约 +11% / −23%，见 [`reports/review_20261223.md`](reports/review_20261223.md)。
 - **自己填金额**：网页上填任意金额（3000 元以上）和起始日，浏览器按每天收盘的公开记录把 7 种规则重算一遍，给出推荐买卖、股数、持仓和收益；金额不上传。
   计算在 `site/sim.js`，规则逐条照 `screener/paper.py`，改了其中一个要同步改另一个，并核对：`python scripts/sim_replay.py /tmp/s.json && node scripts/test_sim.js /tmp/s.json`。
   每日记录在 `data/portfolio/tape/`（`screener/tape.py`），一个月一个文件，只追加：当天各规则的信号，和这些股票的开盘价、收盘价、涨跌停标记。
@@ -128,7 +128,7 @@ GitHub 的定时任务高峰期可能晚几分钟到十几分钟执行，不保�
 
 ## 回测
 
-在 GitHub 仓库的 Actions 页面选"回测（手动）"→ Run workflow，结果写到 `reports/backtest.json`（网页"测试"板块和每日报告都读它）和 `reports/backtest.md`。改了 A/B/C 的规则以后要重跑一次，否则网页上的回测数字还是旧的。本地运行：
+在 GitHub 仓库的 Actions 页面选"回测（手动）"→ Run workflow，结果写到 `reports/backtest.json`（网页"测试"板块和每日报告都读它）和 `reports/backtest.md`。改了 A/B/C 的规则以后要重跑一次，否则网页上的回测数字还是旧的。三个主策略和组合的回测是另一个文件 `reports/backtest_main.json`，要在本地跑（缓存约 3.5GB）：`python scripts/best_grid.py prep && python scripts/short_factors.py prep && python scripts/backtest_main.py`。本地运行：
 
 ```bash
 pip install -r requirements.txt

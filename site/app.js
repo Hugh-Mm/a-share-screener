@@ -9,7 +9,8 @@
   const LWC = window.LightweightCharts;
 
   let D = null;          // latest.json
-  let BT = null;         // backtest.json
+  let BT = null;         // backtest.json：原规则、A、B、C
+  let BM = null;         // backtest_main.json：三个主策略和组合
   let S = [];            // 全部股票（对象）
   const byCode = new Map();
 
@@ -102,7 +103,7 @@
       $("#meta").textContent = "数据加载失败：" + e;
       return;
     }
-    try { BT = await (await fetch("data/backtest.json", { cache: "no-cache" })).json(); } catch (e) { BT = null; }
+    [BT, BM] = await Promise.all(["backtest", "backtest_main"].map((f) => fetch(`data/${f}.json`, { cache: "no-cache" }).then((x) => (x.ok ? x.json() : null)).catch(() => null)));
     S = D.rows.map((r) => Object.fromEntries(D.cols.map((c, i) => [c, r[i]])));
     S.forEach((s) => byCode.set(s.code, s));
     renderHeader();
@@ -1175,64 +1176,86 @@
 
   // ---------------------------------------------------------------- 回测
   let btDone = false;
-  const scolor = (k) => css({ O: "--series-1", A: "--series-2", B: "--series-3", C: "--series-4" }[k] || "--text-secondary");
-  function btOf(k) { return BT && BT.strategies ? BT.strategies.find((x) => x.key === k) : null; }
+  function btOf(k) { return ((BT && BT.strategies) || []).concat((BM && BM.strategies) || []).find((x) => x.key === k) || null; }
+  const btColor = (k) => css(k === "O" ? "--text-primary" : PCOL[k] || "--text-secondary");       // 颜色和纸上交易页一致
   function renderBT() {
     if (btDone) return;
     btDone = true;
     if (!BT || !BT.strategies || !BT.slots) { $("#cmp-hint").textContent = "还没有回测数据。"; return; }
-    $("#cmp-hint").textContent = `${BT.period[0]} ~ ${BT.period[1]}。四套选股标准用同样的账户和卖法：${BT.slots} 只等权，收盘涨 ${P0(BT.take_profit)} 或满 ${BT.max_days} 个交易日卖，不设止损，已扣成本。` +
-      `信号多时在优先的前几只里随机挑，跑 ${BT.runs} 次取中位数。`;
+    const main = (BM && BM.strategies) || [], test = BT.strategies.filter((x) => x.key !== "O").concat(btOf("O")), all = main.concat(test);
+    const label = (x) => (x.key === "O" ? "原规则（对照）" : x.name);
+    $("#cmp-hint").innerHTML = `${BT.period[0]} ~ ${BT.period[1]}，都已扣成本，不设止损。` +
+      (main.length ? `<b>静水回踩</b> 5 只，涨 25% 或满 60 个交易日卖；<b>独立思考</b>恐慌时买 5 只，拿 10 个交易日；<b>压舱石</b> 3 只，每 4 周调仓；<b>三策略组合</b>把钱平分给它们，每年重新平分一次。` : "") +
+      `<b>A、B、C 和原规则</b> ${BT.slots} 只，涨 ${P0(BT.take_profit)} 或满 ${BT.max_days} 个交易日卖。信号多时随机挑，跑 ${BT.runs} 次取中位数。`;
     const col = (o) => [
       { k: "cagr", t: "年化", f: (r) => pct(r.cagr, 1), cls: (r) => updn(r.cagr) },
       { k: "train", t: "2017–2022", tip: "训练期", f: (r) => pct(r.train, 1), cls: (r) => updn(r.train) },
       { k: "valid", t: "2023 至今", tip: "验证期", f: (r) => pct(r.valid, 1), cls: (r) => updn(r.valid) },
       { k: "mdd", t: "最大回撤", f: (r) => pct(r.mdd, 0) },
       ...(o ? [{ k: "sharpe", t: "夏普", f: (r) => num(r.sharpe) }, { k: "total", t: "总收益", f: (r) => pct(r.total, 0), cls: (r) => updn(r.total) }] : []),
-      { k: "n_year", t: "每年信号", f: (r) => (r.n_year == null ? "-" : num(r.n_year, 0)) }, ...(o ? [{ k: "buys_year", t: "每年实际买入", f: (r) => (r.buys_year == null ? "-" : num(r.buys_year, 0)) }] : [])];
-    table($("#bt-cmp"), [{ k: "name", t: "标准", left: true }, ...col(true)],
-      BT.strategies.map((x) => ({ name: x.key === "O" ? "原规则（对照）" : x.name, ...x.summary })).concat({ name: "沪深300 买入持有", ...BT.bench.summary }));
-    const ch = mkChart($("#bt-chart"));
-    const ss = BT.strategies.map((x) => {
-      const sr = line(ch, scolor(x.key));
-      sr.setData(BT.equity_dates.map((d, i) => ({ time: d, value: x.equity[i] })));
-      return { name: x.name, s: sr, color: scolor(x.key) };
-    });
-    const bi = line(ch, css("--text-secondary"), { lineStyle: 2 });
-    bi.setData(BT.equity_dates.map((d, i) => ({ time: d, value: BT.bench_equity[i] })));
-    ss.push({ name: "沪深300", s: bi, color: css("--text-secondary") });
-    legend($("#bt-legend"), ss, ch, (v) => num(v, 2));
-    ch.timeScale().fitContent();
+      { k: "n_year", t: "每年信号", f: (r) => (r.n_year == null ? "-" : num(r.n_year, 0)) },
+      ...(o ? [{ k: "buys_year", t: "每年实际买入", f: (r) => (r.buys_year == null ? "-" : r.buys_year < 1 ? "不到 1" : num(r.buys_year, 0)) }] : [])];
+    table($("#bt-cmp"), [{ k: "name", t: "标准", left: true, f: (r) => (r.key ? `<span class="sq" style="background:${btColor(r.key)}"></span> ` : "") + esc(r.name) }, { k: "kind", t: "类别", left: true }, ...col(true)],
+      main.map((x) => ({ key: x.key, name: x.name, kind: "主策略", ...x.summary })).concat(test.map((x) => ({ key: x.key, name: label(x), kind: x.key === "O" ? "对照" : "测试区", ...x.summary })), { name: "沪深300 买入持有", kind: "对照", ...BT.bench.summary }));
     const yc = (k) => ({ f: (r) => pct(r[k], 1), cls: (r) => updn(r[k]) });
-    table($("#bt-yearly"), [{ k: "y", t: "年份", left: true }, ...BT.strategies.map((x) => ({ k: x.key, t: x.name, ...yc(x.key) })), { k: "I", t: "沪深300", ...yc("I") }],
-      Object.keys(BT.bench.yearly).map((y) => ({ y, I: BT.bench.yearly[y], ...Object.fromEntries(BT.strategies.map((x) => [x.key, x.yearly[y]])) })));
-    const sel = $("#bt-pick");
-    sel.innerHTML = BT.strategies.map((x) => `<option value="${x.key}">${esc(x.name)}</option>`).join("");
-    sel.value = "A";
+    table($("#bt-yearly"), [{ k: "y", t: "年份", left: true }, ...all.map((x) => ({ k: x.key, t: x.name, ...yc(x.key) })), { k: "I", t: "沪深300", ...yc("I") }],
+      Object.keys(BT.bench.yearly).map((y) => ({ y, I: BT.bench.yearly[y], ...Object.fromEntries(all.map((x) => [x.key, x.yearly[y]])) })));
+    const views = { main: [main, BM], test: [test, BT] };
+    const show = (v) => {
+      $$("#bt-view button").forEach((b) => { const on = b.dataset.v === v; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; });
+      const [xs, src] = views[v], ch = mkChart($("#bt-chart"), { rightPriceScale: { mode: 1, borderColor: css("--border") }, timeScale: { minBarSpacing: 0.02, borderColor: css("--border") } });       // 对数刻度：同样的涨幅，高度一样；手机上也要放得下十年
+      const items = xs.map((x) => {
+        const sr = line(ch, btColor(x.key), { lastValueVisible: true, title: x.name, lineWidth: x.key === "MX" ? 3 : 2 });
+        sr.setData(src.equity_dates.map((d, i) => ({ time: d, value: x.equity[i] })));
+        return { name: x.name, s: sr, color: btColor(x.key) };
+      });
+      const bi = line(ch, css("--text-secondary"), { lineStyle: 2, lastValueVisible: true, title: "沪深300" });
+      bi.setData(BT.equity_dates.map((d, i) => ({ time: d, value: BT.bench_equity[i] })));
+      items.push({ name: "沪深300", s: bi, color: css("--text-secondary"), dot: true });
+      legend($("#bt-legend"), items, ch, (x) => num(x, 2));
+      ch.timeScale().fitContent();
+    };
+    $("#bt-view").hidden = !main.length;
+    $$("#bt-view button").forEach((b) => { b.onclick = () => show(b.dataset.v); });
+    show(main.length ? "main" : "test");
+    const sel = $("#bt-pick"), picks = all.filter((x) => x.trade_stats);
+    sel.innerHTML = picks.map((x) => `<option value="${x.key}">${esc(x.name)}</option>`).join("");
     sel.onchange = () => btDetail(sel.value, col(false));
-    btDetail("A", col(false));
+    btDetail(sel.value, col(false));
   }
   function btDetail(k, col) {
     const x = btOf(k);
     if (!x) return;
-    const own = k !== "O";
-    $("#bt-rules").hidden = !own;
-    ["steps", "drop", "year", "rank", "reason"].forEach((id) => { $("#bt-" + id)._sort = null; });
-    if (own) {
-      const full = x.summary.cagr;
-      table($("#bt-steps"), [{ k: "name", t: "改动", left: true }, ...col], x.steps);
+    const isMain = !!x.vary, rules = x.vary || x.drop, full = x.summary.cagr, t = x.trade_stats;
+    ["steps", "drop", "year", "rank", "reason", "list"].forEach((id) => { $("#bt-" + id)._sort = null; });
+    $("#bt-rules").hidden = k === "O";
+    $("#bt-steps-box").hidden = isMain;
+    $("#bt-rank-box").hidden = isMain;
+    $("#bt-list-box").hidden = !x.trades;
+    $("#bt-group-box").hidden = !!x.trades;             // 只有几笔的，直接列出来，不分组
+    if (k !== "O") {
+      if (!isMain) table($("#bt-steps"), [{ k: "name", t: "改动", left: true }, ...col], x.steps);
+      $("#bt-drop-t").textContent = isMain ? "换一换条件会怎样" : "去掉某一个条件会怎样";
+      $("#bt-drop-h").textContent = isMain ? "只用来看结果稳不稳：换一点就差很多，说明现在的数字有运气成分。规则已经冻结，不会照这个表去改。" : "比现行规则低，说明这个条件有用；差 2 个点以内基本是运气，不能当真。";
       const diff = { k: "d", t: "和现行规则比", f: (r) => (r.d == null ? "-" : `${r.d > 0 ? "+" : ""}${num(r.d * 100, 1)} 个点`), cls: (r) => updn(r.d) };
       table($("#bt-drop"), [{ k: "name", t: "方案", left: true }, diff, ...col], [{ name: "现行规则", ...x.summary }]
-        .concat(x.drop.map((r) => ({ ...r, name: "去掉：" + r.name, d: r.cagr - full })), x.live.map((r) => ({ ...r, d: r.cagr - full }))));
+        .concat(rules.map((r) => ({ ...r, name: isMain ? r.name : "去掉：" + r.name, d: r.cagr - full })), (x.live || []).map((r) => ({ ...r, d: r.cagr - full }))));
     }
-    const t = x.trade_stats;
-    $("#bt-trades").textContent = `把每个买入信号都按同样的卖法算一遍，共 ${num(t["交易数"], 0)} 笔：胜率 ${pct(t["胜率"], 1, false)}，平均每笔 ${pct(t["平均收益"], 2)}，` +
-      `平均盈利 ${pct(t["平均盈利"], 1)}，平均亏损 ${pct(t["平均亏损"], 1)}，平均持有 ${num(t["平均持有天数"], 0)} 个交易日。`;
+    const tail = `胜率 ${pct(t["胜率"], 1, false)}，平均每笔 ${pct(t["平均收益"], 2)}，平均盈利 ${pct(t["平均盈利"], 1)}，平均亏损 ${pct(t["平均亏损"], 1)}，平均持有 ${num(t["平均持有天数"], 0)} 个交易日。`;
+    const n = num(t["交易数"], 0);
+    $("#bt-trades").innerHTML = k === "AN" ? `十年只有 <b>${n} 笔</b>交易，一只平均拿 3 年多。年化 ${pct(full, 1)} 几乎全靠几只大盘股，样本太少，<b>不能当成以后也能做到</b>。`
+      : k === "DL" ? `十年出过 ${x.rounds.n} 轮信号，其中 ${pct(x.rounds.win, 0, false)} 的轮次赚钱，平均每轮账户 ${pct(x.rounds.avg, 1)}。逐笔看共 ${n} 笔：${tail}`
+      : k === "JS" ? `把每个买入信号都按同样的卖法算一遍，共 ${n} 笔：${tail}账户只放得下 5 只，实际买到约 ${x.acct.n} 笔，平均每笔 ${pct(x.acct.avg, 1)}，比全部信号好：一天冒出 5 只以上信号的那 ${x.busy.n} 笔平均只有 ${pct(x.busy.avg, 1)}，而那时账户常常已经满仓，正好没买。<b>这里有运气成分，年化要打折看。</b>`
+      : `把每个买入信号都按同样的卖法算一遍，共 ${n} 笔：${tail}`;
     const gc = [{ k: "k", t: "分组", left: true }, { k: "n", t: "交易数" }, { k: "win", t: "胜率", f: (r) => pct(r.win, 1, false) },
       { k: "avg", t: "平均收益", f: (r) => pct(r.avg), cls: (r) => updn(r.avg) }];
-    table($("#bt-year"), gc, x.by_year);
-    table($("#bt-rank"), gc, x.by_rank, { empty: "原规则没有优先顺序" });
-    table($("#bt-reason"), gc, x.by_reason);
+    if (x.trades) table($("#bt-list"), [C.name, C.code, { k: "buy", t: "买入日" }, { k: "sell", t: "卖出日", f: (r) => r.sell || "还拿着" }, { k: "hold", t: "持有交易日" }, { k: "ret", t: "收益", f: (r) => pct(r.ret, 0), cls: (r) => updn(r.ret) }], x.trades);
+    else {
+      table($("#bt-year"), gc, x.by_year);
+      if (!isMain) table($("#bt-rank"), gc, x.by_rank, { empty: "原规则没有优先顺序" });
+      $("#bt-reason-t").textContent = k === "DL" ? "按触发信号" : "按卖出原因";
+      table($("#bt-reason"), gc, x.by_reason);
+    }
   }
 
   // ---------------------------------------------------------------- 板块与子页
