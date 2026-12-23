@@ -9,6 +9,7 @@
 </head>
 <body>
 <div class="viz-root">
+  <div class="mast">
   <header class="top">
     <div class="title">
       <h1>A股选股仪表盘</h1>
@@ -24,6 +25,7 @@
     <button role="tab" data-group="market">市场全景</button>
     <button role="tab" data-group="test">测试</button>
   </nav>
+  </div>
 
   <main>
     <div class="note" id="intraday-note" hidden>盘中数据：今天的K线还没走完，信号到收盘可能变化。</div>
@@ -34,7 +36,7 @@
       <section class="todo" aria-labelledby="todo-title">
         <h2 id="todo-title">待执行的单子</h2>
         <p class="hint" id="todo-hint"></p>
-        <div class="tbl-wrap"><table id="todo-table"></table></div>
+        <div class="ords" id="todo-list"></div>
       </section>
     </div>
     <div class="group" data-for="market">
@@ -124,15 +126,19 @@
           <button type="submit">重新计算</button>
         </form>
         <p class="hint" id="pp-mine-msg" aria-live="polite"></p>
+        <div class="duo even">
+        <div>
         <h3>推荐买什么</h3>
         <div class="filters"><label>规则：<select id="pp-rec-pick"></select></label><button type="button" class="ghost sm" id="pp-to-hold">用这个金额去持仓页记录</button></div>
         <p class="hint" id="pp-rec-s"></p>
         <div class="tbl-wrap"><table id="pp-rec"></table></div>
         <details class="watch" id="pp-rec-no" hidden></details>
+        </div>
         <div id="pp-tier-box">
           <h3 id="pp-tier-t"></h3>
           <p class="hint">2017 年至今的回测，在 3 千到 100 万之间按几档算好再估算。收益都是从很多方案里挑出来的，<b>实际要打折看</b>。</p>
           <div class="tbl-wrap"><table id="pp-bt"></table></div>
+        </div>
         </div>
         <h3>按这个金额模拟下来</h3>
         <p class="hint">在你的浏览器里按每天收盘的公开记录重新算的，金额不会上传。</p>
@@ -155,7 +161,7 @@
       <div class="tbl-wrap"><table id="pp-closed"></table></div>
       <div class="grid2">
         <div id="pp-causes-box"><h3>亏损原因统计</h3><div class="tbl-wrap"><table id="pp-causes"></table></div></div>
-        <div><h3>明天开盘的单子</h3><div class="tbl-wrap"><table id="pp-orders"></table></div></div>
+        <div><h3>待执行的单子</h3><div class="tbl-wrap"><table id="pp-orders"></table></div></div>
       </div>
       <details class="watch"><summary>结算规则和盈亏原因怎么算</summary>
       <p class="hint">每个池子一个模拟账户，起始资金各 <span id="pp-cap"></span> 元，每天收盘结算：收盘决定，<b>第二天开盘成交</b>；开盘涨停买不进、一字跌停卖不出；100 股取整；
@@ -228,8 +234,12 @@
     <!-- 持仓 -->
     <section id="tab-hold" class="tab">
       <div id="hold-msg" aria-live="polite"></div>
+      <div class="duo">
+      <div class="hold-acct">
       <h2>我的账户</h2>
       <div id="plan-acct"></div>
+      </div>
+      <div class="hold-main">
       <h2>今天要做什么</h2>
       <p class="hint" id="plan-when"></p>
       <div id="plan-todo" aria-live="polite"></div>
@@ -242,14 +252,16 @@
         <p class="hint">不属于三个策略的，只显示盈亏，不给买卖建议，也不占组合的名额和资金。</p>
         <div class="tbl-wrap"><table id="hold-other"></table></div>
       </div>
-      <h2>有没有照规则做</h2>
-      <p class="hint">和“同样本金、同一天开始”的三策略组合模拟账户逐笔对照。实际亏钱时，先看这里：是策略在亏，还是没照做。</p>
-      <div id="hold-cmp"></div>
       <div id="hold-closed-box" hidden>
         <h2>已卖出</h2>
         <p class="hint" id="hold-closed-sum"></p>
         <div class="tbl-wrap"><table id="hold-closed"></table></div>
       </div>
+      </div>
+      <div class="hold-side">
+      <h2>有没有照规则做</h2>
+      <p class="hint">和“同样本金、同一天开始”的三策略组合模拟账户逐笔对照。实际亏钱时，先看这里：是策略在亏，还是没照做。</p>
+      <div id="hold-cmp"></div>
       <details class="watch"><summary>手动添加或修改一笔持仓</summary>
         <form id="hold-form" class="filters">
           <input name="code" placeholder="代码，如 600519" required>
@@ -276,6 +288,8 @@
           <li id="hold-freeze"></li>
         </ul>
       </details>
+      </div>
+      </div>
     </section>
 
     <!-- 大盘与行业 -->

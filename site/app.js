@@ -21,7 +21,7 @@
     const t = (x * 100).toFixed(nd);
     return +t === 0 ? (0).toFixed(nd) + "%" : (sign && x > 0 ? "+" : "") + t + "%";      // 不显示 -0.0%
   };
-  const updn = (x) => (isNum(x) && Math.abs(x) >= 5e-6 ? (x > 0 ? "up" : "down") : "");
+  const updn = (x) => (isNum(x) && Math.abs(x) >= 5e-5 ? (x > 0 ? "up" : "down") : "");
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const yes = (b) => (b ? "是" : "");
 
@@ -36,7 +36,7 @@
     const body = shown.length
       ? shown.map((r) => `<tr data-code="${r.code || ""}">` + cols.map((c) => {
           const v = c.f ? c.f(r) : r[c.k];
-          return `<td class="${c.left ? "l" : ""} ${c.cls ? c.cls(r) : ""}">${v ?? "-"}</td>`;
+          return `<td data-c="${c.k}" class="${c.left ? "l" : ""} ${c.cls ? c.cls(r) : ""}">${v ?? "-"}</td>`;
         }).join("") + "</tr>").join("")
       : `<tr><td class="empty" colspan="${cols.length}">${opt.empty || "（无）"}</td></tr>`;
     el.innerHTML = head + "<tbody>" + body + "</tbody>";
@@ -64,7 +64,7 @@
 
   // 列定义
   const C = {
-    code: { k: "code", t: "代码", left: true },
+    code: { k: "code", t: "代码", left: true, f: (r) => esc(String(r.code || "").slice(2)) },
     name: { k: "name", t: "名称", left: true, f: (r) => esc(r.name) },
     ind: { k: "industry", t: "行业", left: true, f: (r) => esc(r.industry || "-") },
     price: { k: "price", t: "现价", f: (r) => num(r.price) },
@@ -139,11 +139,13 @@
     const a = D.anchor;
     return !a ? ["暂无数据", "", false] : [`持有 ${a.holdings.length} 只`, `下次调仓 ${a.next_rebalance}`, false];
   }
+  /** day 收盘定的单子在哪天开盘执行：网页已有后一天的数据就写日期，否则只能写“下一个交易日” */
+  const openDay = (day) => (day && D.date > day ? `${md(D.date)}开盘` : "下一个交易日开盘");
   function renderCards() {
     $("#st-cards").innerHTML = Object.entries(STRAT).map(([k, m]) => {
       const [big, small, act] = stateOf(k), b = bookOf(m.book);
       return `<button role="tab" class="card" data-tab="${k}">
-        <span class="card-name">${m.name}</span>
+        <span class="card-name"><span class="sq ${m.book}"></span>${m.name}</span>
         <span class="card-idea">${m.idea}</span>
         <span class="card-state${act ? " act" : ""}">${big}</span>
         <span class="card-sub">${small}</span>
@@ -151,19 +153,21 @@
         `<span>纸上收益 <b class="${b ? updn(b.ret) : ""}">${b ? pct(b.ret, 2) : "-"}</b></span></span></button>`;
     }).join("");
     $$("#st-cards .card").forEach((c) => { c.onclick = () => switchTab(c.dataset.tab); });
-    const rows = [];
-    Object.values(STRAT).forEach((m) => {
+    const ord = (o, act, name, why) => `<button type="button" class="ord" data-code="${o.code}"><span class="tag ${act === "买入" ? "up" : "down"}">${act}</span>` +
+      `<span><b>${esc(name || o.code)}</b><i>${o.code.slice(2)}</i></span><b>${num((byCode.get(o.code) || {}).price)}</b>${why ? `<small>${esc(why)}</small>` : ""}</button>`;
+    const groups = Object.values(STRAT).map((m) => {
       const b = bookOf(m.book);
-      if (!b) return;
-      const px = (c) => byCode.get(c) || {};
-      b.pending_sells.forEach((o) => rows.push({ st: m.name, act: "卖出", code: o.code, name: (b.positions.find((p) => p.code === o.code) || {}).name, price: px(o.code).price, why: o.reason }));
-      b.pending_buys.filter((o) => !o.backup).forEach((o) => rows.push({ st: m.name, act: "买入", code: o.code, name: o.name, price: px(o.code).price, why: `约占 1/${b.slots} 仓位` }));
-    });
-    $("#todo-hint").innerHTML = '按 100 万元的纸上账户列出，下一个交易日开盘执行；开盘涨停买不进就放弃。 <button type="button" class="ghost sm" id="go-hold">按我的本金算</button>';
+      if (!b) return "";
+      const sells = b.pending_sells.map((o) => ord(o, "卖出", (b.positions.find((p) => p.code === o.code) || {}).name, o.reason));
+      const buys = b.pending_buys.filter((o) => !o.backup).map((o) => ord(o, "买入", o.name));
+      return sells.length + buys.length ? `<div class="ord-g"><h3><span class="sq ${m.book}"></span>${m.name}${buys.length ? `<small>买入每只约占 1/${b.slots}</small>` : ""}</h3>${sells.join("")}${buys.join("")}</div>` : "";
+    }).join("");
+    const last = D.paper && D.paper.last && D.paper.last.day;
+    $("#todo-hint").innerHTML = (groups ? `${last ? `${md(last)}收盘定的，` : ""}<b>${openDay(last)}执行</b>；开盘涨停买不进就放弃。` : "没有要执行的单子。") +
+      '按 100 万元的纸上账户列出。 <button type="button" class="ghost sm" id="go-hold">按我的本金算</button>';
     $("#go-hold").onclick = () => switchTab("hold");
-    table($("#todo-table"), [{ k: "st", t: "策略", left: true },
-      { k: "act", t: "操作", left: true, f: (r) => `<span class="tag ${r.act === "买入" ? "up" : "down"}">${r.act}</span>` },
-      C.code, C.name, C.price, { k: "why", t: "说明", left: true, f: (r) => esc(r.why || "") }], rows, { empty: "没有要执行的单子" });
+    $("#todo-list").innerHTML = groups;
+    $$("#todo-list .ord").forEach((x) => { x.onclick = () => openStock(x.dataset.code); });
     markTabs();
   }
 
@@ -176,7 +180,7 @@
     const buy = J.buy.map(mk), watch = J.watch.map(mk);
     const bset = new Set(J.buy), wset = new Set(J.watch);
     $("#js-count").textContent = `从 ${J.universe} 只股票里选出 ${J.pool_size} 只进因子池，今天 ${J.buy.length} 只出现买点。第二天开盘买，涨 25% 或满 60 个交易日卖。`;
-    const cols = [C.code, C.name, C.ind, C.price, C.chg,
+    const cols = [C.name, C.code, C.ind, C.price, C.chg,
       { k: "rank", t: "池内排名", tip: "三因子综合排名，越小越“静”" },
       { k: "vol20", t: "20日波动", tip: "每日涨跌幅的标准差", f: (r) => pct(r.vol20, 2, false) },
       { k: "turn20", t: "日均换手", f: (r) => pct(r.turn20, 2, false) },
@@ -206,7 +210,7 @@
       : `按今天的数据，如果现在出信号会买前 ${J.buy_n} 只。名单每天会变，只供提前研究。`;
     table($("#dl-cand"), [{ k: "order", t: "顺序", tip: "打分名次" },
       { k: "pick", t: "状态", left: true, sv: (r) => +r.pick, f: (r) => (r.pick ? `<span class="tag ${go ? "up" : ""}">${go ? "买入" : "正选"}</span>` : '<span class="muted">替补</span>') },
-      C.code, C.name, C.ind, C.price, C.chg,
+      C.name, C.code, C.ind, C.price, C.chg,
       { k: "yoy", t: "扣非同比增量(亿)", tip: "最新单季扣非净利润比去年同期多多少", f: (r) => num(r.yoy), cls: (r) => updn(r.yoy) },
       { k: "dedt", t: "单季扣非(亿)", f: (r) => num(r.dedt), cls: (r) => updn(r.dedt) }, { k: "period", t: "财报期" },
       { k: "d20", t: "20日涨幅", f: (r) => pct(r.d20, 1), cls: (r) => updn(r.d20) },
@@ -329,7 +333,7 @@
     const b = mineBooks.find((x) => x.key === $("#pp-rec-pick").value) || mineBooks[0];
     if (!b) return;
     const rows = b.pending_sells.map((x) => { const p = b.positions.find((y) => y.code === x.code && y.from === x.from) || {}; return { ...p, ...x, act: "卖出", o: 0, amt: p.value, say: x.reason }; })
-      .concat(b.pending_buys.map((x) => ({ ...(byCode.get(x.code) || {}), ...x, act: x.shares ? "买入" : "买不起", o: 1, say: x.shares ? "下一个交易日开盘买，涨停就放弃" : x.note })))
+      .concat(b.pending_buys.map((x) => ({ ...(byCode.get(x.code) || {}), ...x, act: x.shares ? "买入" : "买不起", o: 1, say: x.shares ? `${openDay(b.tape_end)}买，涨停就放弃` : x.note })))
       .concat(b.positions.filter((p) => !p.selling).map((p) => ({ ...p, act: "继续拿", o: 2, amt: p.value, say: `${p.buy_date} 买入，${pct(p.ret, 1)}` })));
     const buy = rows.filter((x) => x.act === "买入"), cost = buy.reduce((t, x) => t + x.amt, 0), weak = "ABC".includes(base(b.key)) && !D.market.ok, day = md(b.tape_end);
     const dup = buy.filter((x, i) => buy.findIndex((y) => y.code === x.code) < i);
@@ -418,7 +422,7 @@
     $("#pp-tiles").innerHTML = [["总资产", money(b.equity)], ["总收益", pct(b.ret)], ["现金", money(b.cash)],
       ["已实现 / 浮动盈亏", `${money(b.realized)} / ${money(b.unrealized)}`],
       ["最好一笔", b.best ? `${esc(b.best.name)} ${pct(b.best.ret, 1)}` : "-"], ["最差一笔", b.worst ? `${esc(b.worst.name)} ${pct(b.worst.ret, 1)}` : "-"],
-    ].map(([l, v]) => `<div class="tile"><div class="v" style="font-size:18px">${v}</div><div class="l">${l}</div></div>`).join("");
+    ].map(([l, v]) => `<div class="tile"><div class="v">${v}</div><div class="l">${l}</div></div>`).join("");
     ["pos", "closed", "causes", "orders", "skip", "parts"].forEach((id) => { $("#pp-" + id)._sort = null; });
     $("#pp-rule").textContent = "规则：" + rule + "。";
     $("#pp-combo").hidden = !combo;
@@ -429,15 +433,15 @@
       { k: "n_closed", t: "已平仓" }, { k: "win_rate", t: "胜率", f: (r) => pct(r.win_rate, 0, false) }], b.parts);
     const from = combo ? [{ k: "from", t: "策略", left: true }] : [];
     const why = { k: "why", t: "盈亏原因", left: true, f: (r) => (r.cause && r.cause !== "-" ? `<b>${esc(r.cause)}</b>：` : "") + esc(r.why || "") };
-    table($("#pp-pos"), [...from, C.code, C.name, C.ind, { k: "buy_date", t: "买入日" }, { k: "buy_px", t: "买入价", f: (r) => num(r.buy_px) },
+    table($("#pp-pos"), [...from, C.name, C.code, C.ind, { k: "buy_date", t: "买入日" }, { k: "buy_px", t: "买入价", f: (r) => num(r.buy_px) },
       C.price, C.chg, { k: "shares", t: "股数" }, { k: "value", t: "市值", f: (r) => money(r.value) },
       { k: "weight", t: "仓位", f: (r) => pct(r.weight, 0, false) },
       { k: "pnl", t: "浮动盈亏", f: (r) => money(r.pnl), cls: (r) => updn(r.pnl) },
       { k: "ret", t: "收益率", f: (r) => pct(r.ret, 1), cls: (r) => updn(r.ret) },
       { k: "days", t: "持有天数" },
-      { k: "selling", t: "", f: (r) => (r.selling ? '<span class="warn">明天开盘卖出</span>' : ""), sv: (r) => +r.selling }, why],
+      { k: "selling", t: "", f: (r) => (r.selling ? '<span class="warn">等开盘卖出</span>' : ""), sv: (r) => +r.selling }, why],
       b.positions, { sortKey: "ret", empty: "空仓" });
-    table($("#pp-closed"), [{ k: "sell_date", t: "卖出日", left: true }, ...from, C.code, C.name, C.ind,
+    table($("#pp-closed"), [{ k: "sell_date", t: "卖出日", left: true }, ...from, C.name, C.code, C.ind,
       { k: "buy_date", t: "买入日" }, { k: "buy_px", t: "买入价", f: (r) => num(r.buy_px) }, { k: "sell_px", t: "卖出价", f: (r) => num(r.sell_px) },
       { k: "days", t: "持有天数" }, { k: "pnl", t: "盈亏(元)", f: (r) => money(r.pnl), cls: (r) => updn(r.pnl) },
       { k: "ret", t: "收益率", f: (r) => pct(r.ret, 1), cls: (r) => updn(r.ret) },
@@ -447,9 +451,9 @@
     table($("#pp-causes"), [{ k: "k", t: "原因", left: true }, { k: "n", t: "笔数" }], cs, { sortKey: "n", empty: "还没有亏损的交易" });
     const od = b.pending_sells.map((o) => ({ from: o.from, code: o.code, act: "卖出", name: (b.positions.find((p) => p.code === o.code) || {}).name, why: o.reason }))
       .concat(b.pending_buys.map((o) => ({ from: o.from, code: o.code, act: "买入", name: o.name, why: o.note })));
-    table($("#pp-orders"), [{ k: "act", t: "操作", cls: (r) => (r.act === "买入" ? "up" : "down") }, ...from, C.code, C.name,
+    table($("#pp-orders"), [{ k: "act", t: "操作", cls: (r) => (r.act === "买入" ? "up" : "down") }, ...from, C.name, C.code,
       { k: "why", t: "原因", left: true, f: (r) => esc(r.why || "") }], od, { empty: "无" });
-    table($("#pp-skip"), [{ k: "date", t: "日期", left: true }, { k: "what", t: "操作" }, ...from, C.code, C.name,
+    table($("#pp-skip"), [{ k: "date", t: "日期", left: true }, { k: "what", t: "操作" }, ...from, C.name, C.code,
       { k: "why", t: "原因", left: true, f: (r) => esc(r.why) }], b.skipped, { empty: "无" });
   }
 
@@ -465,7 +469,7 @@
     const draw = () => {
       const cap = parseFloat(capEl.value) || 0;
       const per = cap / Math.max(1, a.hold);
-      const cols = [C.code, C.name, C.ind, C.price, C.chg,
+      const cols = [C.name, C.code, C.ind, C.price, C.chg,
         { k: "since", t: "买入日" }, { k: "entry", t: "买入参考价", f: (r) => num(r.entry) },
         { k: "ret", t: "持有以来", f: (r) => pct(r.ret, 1), cls: (r) => updn(r.ret) },
         { k: "rank", t: "当前排名", f: (r) => r.rank ?? "池外" },
@@ -478,15 +482,15 @@
     capEl.oninput = () => { localStorage.setItem("anchor-cap", capEl.value); draw(); };
     draw();
     $("#an-chg-title").textContent = `本次调仓（${a.last_rebalance || "-"} 收盘决定，下一交易日开盘执行）`;
-    table($("#an-buy"), [C.code, C.name, C.price], a.buys, { empty: "无" });
-    table($("#an-sell"), [C.code, C.name, C.price, { k: "since", t: "买入日" },
+    table($("#an-buy"), [C.name, C.code, C.price], a.buys, { empty: "无" });
+    table($("#an-sell"), [C.name, C.code, C.price, { k: "since", t: "买入日" },
       { k: "ret", t: "持有收益", f: (r) => pct(r.ret, 1), cls: (r) => updn(r.ret) }], a.sells, { empty: "无" });
     const held = new Set(a.holdings.map((h) => h.code));
-    table($("#an-top"), [{ k: "rank", t: "排名" }, C.code, C.name,
+    table($("#an-top"), [{ k: "rank", t: "排名" }, C.name, C.code,
       { k: "turnover", t: "日均换手(120日)", f: (r) => pct(r.turnover, 2, false) },
       { k: "h", t: "", f: (r) => (held.has(r.code) ? "持有中" : ""), sv: (r) => +held.has(r.code) }], a.top, { sortKey: "rank", asc: true });
     table($("#an-hist"), [{ k: "date", t: "日期", left: true }, { k: "action", t: "操作", cls: (r) => (r.action === "买入" ? "up" : "down") },
-      C.code, C.name, { k: "price", t: "价格", f: (r) => num(r.price) }], (a.history || []).slice().reverse(), { empty: "暂无" });
+      C.name, C.code, { k: "price", t: "价格", f: (r) => num(r.price) }], (a.history || []).slice().reverse(), { empty: "暂无" });
   }
 
   function renderHeader() {
@@ -494,10 +498,8 @@
     $("#meta").textContent = `更新于 ${D.time}（${D.mode === "close" ? "收盘" : "盘中"}）· 数据日期 ${D.date} · 全市场 ${S.length} 只`;
     const idxs = m.indices && m.indices.length ? m.indices : [{ name: "沪深300", close: m.close, ma_w: m.ma_w, ok: m.ok }];
     $("#badges").innerHTML = idxs.map((x) =>
-      `<span class="badge" title="20周均线 ${num(x.ma_w)}；只做参考">` +
-      `<span class="dot" style="background:${x.ok ? css("--up") : css("--down")}"></span>` +
-      `${esc(x.name)} ${num(x.close)}` + (isNum(x.chg) ? ` <span class="${updn(x.chg)}">${pct(x.chg)}</span>` : "") +
-      ` · ${x.ok ? "在" : "低于"}20周线</span>`).join(" ");
+      `<span class="badge" title="20周均线 ${num(x.ma_w)}；只做参考"><small>${esc(x.name)} · ${x.ok ? "在" : "低于"}20周线</small><b>${num(x.close)}` +
+      (isNum(x.chg) ? `<span class="${updn(x.chg)}">${pct(x.chg)}</span>` : "") + "</b></span>").join("");
     $("#intraday-note").hidden = D.mode !== "intraday";
   }
 
@@ -511,9 +513,9 @@
       ...Object.entries(D.strategies || {}).map(([k, v]) => [`${k} ${v.name} 买入`, S.filter((s) => s["s" + k] === "buy").length]),
       ["原规则 买入", buy.length], ["扭亏股", (D.turns || []).length], ["通过过滤", filt],
     ].map(([l, v]) => `<div class="tile"><div class="v">${v}</div><div class="l">${l}</div></div>`).join("");
-    table($("#buy-table"), [C.code, C.name, C.ind, C.price, C.chg, C.rsi5, C.div, C.vr, C.dist, C.indr, C.rs,
+    table($("#buy-table"), [C.name, C.code, C.ind, C.price, C.chg, C.rsi5, C.div, C.vr, C.dist, C.indr, C.rs,
       C.margin, C.flow, C.score, C.stop], buy, { sortKey: "score", empty: "今天没有买入信号" });
-    table($("#watch-table"), [C.code, C.name, C.ind, C.price, C.chg, C.rsi, C.rsi5, C.div, C.macd, C.dist, C.ret20,
+    table($("#watch-table"), [C.name, C.code, C.ind, C.price, C.chg, C.rsi, C.rsi5, C.div, C.macd, C.dist, C.ret20,
       C.rs, C.score], watch, { sortKey: "score", empty: "观察名单为空" });
     const setupTxt = { rsi: `近5日 RSI&lt;${D.cfg.oversold} 或底背离`, pullback: "回踩20/60日均线且缩量",
       either: `近5日 RSI&lt;${D.cfg.oversold}、底背离或回踩均线缩量` }[D.setup || "rsi"];
@@ -525,7 +527,7 @@
       (D.rs_rank_min > 0 ? ` + 120日强度前 ${((1 - D.rs_rank_min) * 100).toFixed(0)}%` : "") +
       (ex.length ? `；已排除：${ex.join("、")}` : "") + "。点一行看K线。";
     const turns = (D.turns || []).map((t) => ({ ...(byCode.get(t.code) || {}), ...t }));
-    table($("#turn-table"), [C.code, C.name, C.ind, C.price, C.chg,
+    table($("#turn-table"), [C.name, C.code, C.ind, C.price, C.chg,
       { k: "src", t: "来源", left: true },
       { k: "period", t: "扭亏季度", f: (r) => r.period || "-" },
       { k: "dedt", t: "单季扣非(亿)", f: (r) => num(r.dedt), cls: (r) => updn(r.dedt) },
@@ -577,7 +579,7 @@
         <dt>回测</dt><dd>${btLine(k)}</dd></dl>
         <div class="tbl-wrap"><table id="sb-${k}"></table></div>
         <details class="watch"><summary>观察名单（${cnt(k, "watch")} 只，按优先顺序）${A[k] ? `；形态符合 ${A[k].n_form} 只，筛完剩 ${A[k].n_cand} 只` : ""}</summary><div class="tbl-wrap"><table id="sw-${k}"></table></div></details>`).join("");
-    const cols = [{ k: "rank", t: "优先" }, C.code, C.name, C.ind, C.price, C.chg,
+    const cols = [{ k: "rank", t: "优先" }, C.name, C.code, C.ind, C.price, C.chg,
       { k: "vol", t: "20日波动", f: (r) => pct(r.vol, 2, false) }, { k: "turnover", t: "日均换手", f: (r) => pct(r.turnover, 2, false) },
       { k: "pb", t: "市净率", f: (r) => num(r.pb) }, { k: "fmv2", t: "流通市值(亿)", f: (r) => num(r.fmv2, 0) }, C.rsi, C.vr, C.excl];
     ks.forEach((k) => {
@@ -588,7 +590,7 @@
   }
 
   // ---------------------------------------------------------------- 全市场
-  const AC = [C.code, C.name, C.ind, C.price, C.chg, C.amt, C.fmv, C.rsi, C.wrsi, C.macd, C.trend, C.dist, C.vr,
+  const AC = [C.name, C.code, C.ind, C.price, C.chg, C.amt, C.fmv, C.rsi, C.wrsi, C.macd, C.trend, C.dist, C.vr,
     C.ret20, C.rsr, C.indr, C.dedt, C.loss, C.excl, C.score, C.sig];
   let page = 0;
   const SIZE = 50;
@@ -864,7 +866,7 @@
     const now = bj(), today = now.slice(0, 10), t = now.slice(11, 16);
     if (!idxDays || !idxDays.length) {
       const old = (Date.parse(today) - Date.parse(day)) / 864e5;
-      return old > 4 ? { stale: true, text: `清单还是 ${md(day)}收盘的，已经 ${old} 天没更新，先不要买。` } : { stale: false, text: idxDays ? "没能核对行情日期，下单前请确认清单日期对不对。" : "" };
+      return old > 4 ? { stale: true, text: `清单还是 ${md(day)}收盘的，已经 ${old} 天没更新，先不要买。` } : { stale: false, text: idxDays ? "没能核对行情日期，下单前请确认清单日期对不对。" : "", today: D.date === today && D.date > day && t < "15:00" };
     }
     const last = idxDays[idxDays.length - 1], open = last === today && t < "15:00", done = open ? idxDays[idxDays.length - 2] : last;
     if (done <= day) return { stale: false, text: "", today: last > day };
@@ -912,7 +914,7 @@
     }
     const A = Plan.accounts(S, H, X, true), g = A.eq / S.cap - 1, n = H.filter((p) => p.strat).length;
     el.innerHTML = `<div class="tiles">${[["账户资产", yuan(A.eq)], ["赚了多少", `<span class="${updn(g)}">${yuan(A.eq - S.cap)}（${pct(g, 1)}）</span>`], ["现金", yuan(A.cash)],
-      ["持仓", `${n} / ${A.slots} 只`], ["从最高点回撤", pct(t.dd, 1)]].map(([l, v]) => `<div class="tile"><div class="v" style="font-size:18px">${v}</div><div class="l">${l}</div></div>`).join("")}</div>
+      ["持仓", `${n} / ${A.slots} 只`], ["从最高点回撤", pct(t.dd, 1)]].map(([l, v]) => `<div class="tile"><div class="v">${v}</div><div class="l">${l}</div></div>`).join("")}</div>
       <div class="filters"><span class="sub">本金 ${yuan(S.cap)}</span><button type="button" class="ghost sm" data-a="cap">修改本金</button>
         <label><input type="checkbox" data-set="gem" ${S.gem ? "checked" : ""}> 有创业板权限</label><label><input type="checkbox" data-set="star" ${S.star ? "checked" : ""}> 有科创板权限</label></div>`;
   }
@@ -970,7 +972,7 @@
       const v = Plan.value(p, X, true), e = Plan.exitOf(p, X), r = byCode.get(p.code) || {};
       return { ...r, ...p, name: r.name || "（无数据）", sname: Plan.NAME[p.strat], ret: v.ret, mv: v.mv, un: v.un, w: eq ? v.mv / eq : null, n: e.n, plan: e.sell ? "该卖了，见上面的清单" : e.when, due: e.sell && p.buy_date <= day, split: v.adj && Math.abs(v.adj - 1) > 0.003 };
     });
-    table($("#hold-table"), [{ k: "sname", t: "策略", left: true }, C.code, C.name, C.ind, { k: "shares", t: "股数" }, { k: "cost", t: "成本", f: (r) => num(r.cost) }, C.price, C.chg,
+    table($("#hold-table"), [{ k: "sname", t: "策略", left: true }, C.name, C.code, C.ind, { k: "shares", t: "股数" }, { k: "cost", t: "成本", f: (r) => num(r.cost) }, C.price, C.chg,
       { k: "ret", t: "盈亏", f: (r) => pct(r.ret, 1), cls: (r) => updn(r.ret) }, { k: "un", t: "盈亏(元)", f: (r) => money(r.un), cls: (r) => updn(r.un) },
       { k: "mv", t: "市值", f: (r) => money(r.mv) }, { k: "w", t: "占比", f: (r) => pct(r.w, 0, false) }, { k: "buy_date", t: "买入日" }, { k: "n", t: "交易日数" },
       { k: "plan", t: "什么时候卖", left: true, f: (r) => (r.due ? `<span class="warn">${r.plan}</span>` : esc(r.plan)) + (r.split ? '<br><span class="sub">期间除权过，请核对股数</span>' : "") },
@@ -991,7 +993,7 @@
   function drawOthers(H) {
     const rows = H.filter((p) => !p.strat).map((h) => { const r = byCode.get(h.code) || {}; return { ...r, ...h, name: r.name || "（无数据）", ret: isNum(r.price) && isNum(h.cost) ? r.price / h.cost - 1 : null, mv: isNum(r.price) && isNum(h.shares) ? r.price * h.shares : null }; });
     $("#hold-other-box").hidden = !rows.length;
-    if (rows.length) table($("#hold-other"), [C.code, C.name, C.ind, { k: "shares", t: "股数", f: (r) => r.shares ?? "-" }, { k: "cost", t: "成本", f: (r) => num(r.cost) }, C.price, C.chg,
+    if (rows.length) table($("#hold-other"), [C.name, C.code, C.ind, { k: "shares", t: "股数", f: (r) => r.shares ?? "-" }, { k: "cost", t: "成本", f: (r) => num(r.cost) }, C.price, C.chg,
       { k: "ret", t: "盈亏", f: (r) => pct(r.ret, 1), cls: (r) => updn(r.ret) }, { k: "mv", t: "市值", f: (r) => money(r.mv) }, C.excl,
       { k: "x", t: "", f: (r) => `<button type="button" class="ghost sm" data-a="del" data-code="${r.code}">删除</button>` }], rows, { sortKey: "mv" });
   }
@@ -1140,7 +1142,7 @@
     const m = D.market;
     const idxs = m.indices && m.indices.length ? m.indices : [{ name: "沪深300", close: m.close, ma_w: m.ma_w, ok: m.ok, series: m.series }];
     $("#mkt-hint").textContent = idxs.map((x) => `${x.name} ${num(x.close)}，${x.ok ? "在" : "低于"} 20 周线 ${num(x.ma_w)}`).join("；") + "。";
-    $("#mkt-charts").innerHTML = idxs.map((x, i) => `<h3>${esc(x.name)}</h3><div class="legend" id="mkt-legend-${i}"></div><div class="chart" id="mkt-chart-${i}"></div>`).join("");
+    $("#mkt-charts").innerHTML = idxs.map((x, i) => `<div><h3>${esc(x.name)}</h3><div class="legend" id="mkt-legend-${i}"></div><div class="chart" id="mkt-chart-${i}"></div></div>`).join("");
     idxs.forEach((x, i) => {
       const ch = mkChart($("#mkt-chart-" + i));
       const a = line(ch, css("--series-1")), b = line(ch, css("--series-2"));
@@ -1152,15 +1154,15 @@
     });
 
     const inds = D.industries;
-    const max = Math.max(...inds.map((x) => Math.abs(x.ret20 || 0)), 0.01);
+    const max = Math.max(...inds.map((x) => Math.abs(x.ret20 || 0)), 0.01), zero = inds.some((x) => x.ret20 < 0) ? 50 : 0;
     const top = Math.ceil(inds.length / 3);
     $("#ind-bars").innerHTML = inds.map((x, i) => {
       const v = x.ret20 || 0;
-      const w = (Math.abs(v) / max) * 50;
-      const style = v >= 0 ? `left:50%;width:${w}%;background:${css("--up")}` : `left:${50 - w}%;width:${w}%;background:${css("--down")}`;
+      const w = (Math.abs(v) / max) * (100 - zero);
+      const style = v >= 0 ? `left:${zero}%;width:${w}%;background:var(--up)` : `left:${zero - w}%;width:${w}%;background:var(--down)`;
       return `<div class="bar-row" title="${esc(x.name)}：20日涨幅中位数 ${pct(v, 1)}，${x.n} 只" data-ind="${esc(x.name)}">` +
         `<div>${esc(x.name)}${i < top ? ' <span class="tag">加分</span>' : ""}</div>` +
-        `<div class="bar-track"><div class="axis"></div><div class="bar ${v < 0 ? "neg" : ""}" style="${style}"></div></div>` +
+        `<div class="bar-track"><div class="axis" style="left:${zero}%"></div><div class="bar ${v < 0 ? "neg" : ""}" style="${style}"></div></div>` +
         `<div class="val ${updn(v)}">${pct(v, 1)}</div></div>`;
     }).join("");
     $$("#ind-bars .bar-row").forEach((r) => r.onclick = () => {
