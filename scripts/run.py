@@ -23,7 +23,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from screener import abc_rules, anchor, duli, fundpanel, jingshui, paper, site_data, sources, store, strategy, tape  # noqa: E402
+from screener import abc_rules, anchor, duli, fundpanel, jingshui, paper, score, site_data, sources, store, strategy, tape  # noqa: E402
 
 REPORTS = ROOT / "reports"
 
@@ -263,11 +263,17 @@ def main() -> int:
     qi = q.set_index("code")
     dates = list(w["close"].index[w["close"].index < today])
 
+    # ---- 总分（全市场页，只供参考，不参与任何策略的买卖）
+    scores = None
+    try:
+        scores = score.score(score.factors(w, qfq, fund, cfg, live=True), res["filt"], last)
+    except Exception as e:
+        print("总分计算失败：", e)
+
     # ---- 候选
     buy_codes = [c for c in res["buy"].columns if bool(res["buy"].at[last, c])]
     watch_codes = [c for c in res["watch"].columns if bool(res["watch"].at[last, c])]
     pledge = extras.get("pledge", pd.Series(dtype=float))
-    holders_down = extras.get("holders_down", pd.Series(dtype=bool))
     bad = set()
     if fcfg.get("pledge_filter") and not pledge.empty:      # 质押只有最新数据，只在实盘过滤
         bad = set(pledge[pledge > fcfg.get("pledge_max", 0.5)].index)
@@ -309,9 +315,9 @@ def main() -> int:
     for c in extra_codes[:60]:
         flows[c] = sources.eastmoney_flow(c, cfg["score"]["flow_days"])
     if extra_codes and all(v is None for v in flows.values()):
-        notes.append("东方财富资金流接口这次没取到数据，资金流不计分。")
+        notes.append("东方财富资金流接口这次没取到数据。")
     if extra_codes and mchg.empty:
-        notes.append("融资余额这次没取到数据，不计分。")
+        notes.append("融资余额这次没取到数据。")
 
     def raw(x, code):
         return x / fac_now.get(code, np.nan)
@@ -322,14 +328,13 @@ def main() -> int:
         atr_raw = raw(at("atr", c), c)
         m = mchg.get(c, np.nan)
         fl = flows.get(c)
-        score = int(at("score", c)) + int(m > 0 if not np.isnan(m) else 0) + int((fl or 0) > 0) \
-            + int(bool(cfg["score"].get("holders_down")) and bool(holders_down.get(c, False)))
+        tot = float(scores["total"].get(c, np.nan)) if scores is not None else np.nan
         stop = p - mult * atr_raw
         sh = ""
         if capital and atr_raw > 0:
             sh = int(capital * cfg["risk"]["risk_per_trade"] / (mult * atr_raw) // 100 * 100)
         buy_rows.append({
-            "_s": score, "代码": c, "名称": names.get(c, ""), "现价": fmt(p),
+            "_s": -1 if np.isnan(tot) else tot, "代码": c, "名称": names.get(c, ""), "现价": fmt(p),
             "涨跌": fmt(qi.at[c, "price"] / qi.at[c, "prev_close"] - 1, 2, True),
             "5日最低RSI": fmt(res["rsi"][c].tail(5).min(), 1), "底背离": "是" if at("div", c) else "",
             "量比": fmt(w["volume"].at[last, c] / at("vol_ma", c), 2),
@@ -337,7 +342,7 @@ def main() -> int:
             "行业": ind_map.get(c, "-"), "行业排名": fmt(at("ind_rank", c), 0, True),
             "跑赢大盘": "是" if at("rs_ok", c) else "",
             "融资5日": fmt(m, 1, True), "主力净流入(万)": fmt(fl / 1e4, 0) if fl is not None else "-",
-            "总分": score, "止损价": fmt(stop), **({"建议股数": sh} if capital else {}),
+            "总分": fmt(tot, 0), "止损价": fmt(stop), **({"建议股数": sh} if capital else {}),
         })
     buy_rows.sort(key=lambda r: -r["_s"])
     for r in buy_rows:
@@ -346,7 +351,7 @@ def main() -> int:
     watch_rows = []
     for c in watch_codes:
         watch_rows.append({
-            "_s": (int(at("score", c)), at("ret20", c)), "代码": c, "名称": names.get(c, ""),
+            "_s": (float(scores["total"].get(c, -1)) if scores is not None else -1, at("ret20", c)), "代码": c, "名称": names.get(c, ""),
             "现价": fmt(qi.at[c, "price"]), "5日最低RSI": fmt(res["rsi"][c].tail(5).min(), 1),
             "底背离": "是" if at("div", c) else "", "DIF-DEA": fmt(at("dif", c) - at("dea", c), 3),
             "行业": ind_map.get(c, "-"), "跑赢大盘": "是" if at("rs_ok", c) else "",
@@ -532,7 +537,7 @@ def main() -> int:
                         flows=flows, buy_codes=buy_codes, watch_codes=watch_codes, notes=notes, mlabel=mlabel,
                         cfg=cfg, fund=fund, extras=extras, finfo=finfo, turn_codes=turn_codes, fc_codes=fc_codes,
                         strat=strat, anchor=anchor_out, jingshui=js_out, duli=dl_out, paper=paper_out,
-                        indices=indices, abc=abc_out)
+                        indices=indices, abc=abc_out, scores=scores)
     except Exception as e:
         print("仪表盘数据生成失败：", e)
 

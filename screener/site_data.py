@@ -7,13 +7,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import tape
+from . import score, tape
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "_site_data"
 
 COLS = ["code", "name", "industry", "price", "chg", "amt20", "rsi", "rsi5", "wrsi", "macd", "trend",
-        "ma_dist", "oversold", "div", "vol_ratio", "ret20", "ind_rank", "rs", "score", "filt",
+        "ma_dist", "oversold", "div", "vol_ratio", "ret20", "ind_rank", "rs", "score", "parts", "filt",
         "atr", "ma_w", "buy", "watch", "margin5", "flow", "prev_close",
         "rs_rank", "loss_streak", "last_dedt", "dedt_yoy", "rev_yoy", "float_mv", "gw_ratio", "unlock30",
         "pledge", "holders_chg", "holders_down", "turn", "excl", "sA", "sB", "sC", "fac"]
@@ -31,7 +31,7 @@ def _r(x, nd=2):
 
 def write(*, now, mode, w, res, qi, fac_now, ind_map, names, mkt_series, mchg, flows,
           buy_codes, watch_codes, notes, mlabel, cfg, fund=None, extras=None, finfo=None,
-          turn_codes=(), fc_codes=(), strat=None, anchor=None, jingshui=None, duli=None, paper=None, indices=None, abc=None) -> Path:
+          turn_codes=(), fc_codes=(), strat=None, anchor=None, jingshui=None, duli=None, paper=None, indices=None, abc=None, scores=None) -> Path:
     strat = strat or {}
     sets = {k: (set(b), set(wl)) for k, (b, wl) in strat.items()}
 
@@ -55,7 +55,7 @@ def write(*, now, mode, w, res, qi, fac_now, ind_map, names, mkt_series, mchg, f
     last = w["close"].index[-1]
     codes = [c for c in w["close"].columns if c in qi.index and not np.isnan(w["close"].at[last, c])]
     L = {k: res[k].loc[last] for k in ["rsi", "wrsi", "dif", "dea", "golden", "death", "trend", "ma_w",
-                                         "oversold", "div", "vol_ma", "ret20", "ind_rank", "rs_ok", "score",
+                                         "oversold", "div", "vol_ma", "ret20", "ind_rank", "rs_ok",
                                          "filt", "atr", "amt20"]}
     rsi5 = res["rsi"].tail(5).min()
     vol = w["volume"].loc[last]
@@ -74,9 +74,7 @@ def write(*, now, mode, w, res, qi, fac_now, ind_map, names, mkt_series, mchg, f
             macd = "多头" if L["dif"].get(c, np.nan) > L["dea"].get(c, np.nan) else "空头"
         m = mchg.get(c, np.nan)
         fl = flows.get(c)
-        score = int(L["score"].get(c, 0) or 0)
-        if c in buy:
-            score += int(m > 0 if np.isfinite(m) else 0) + int((fl or 0) > 0)
+        sc = scores.loc[c] if scores is not None and c in scores.index else None
         ma_w = L["ma_w"].get(c, np.nan)
         fi = finfo.loc[c] if c in finfo.index else {}
         reasons = []
@@ -97,7 +95,8 @@ def write(*, now, mode, w, res, qi, fac_now, ind_map, names, mkt_series, mchg, f
             _r(L["wrsi"].get(c), 1), macd, bool(L["trend"].get(c)),
             _r(close_h.get(c) / ma_w - 1 if ma_w else np.nan, 4), bool(L["oversold"].get(c)),
             bool(L["div"].get(c)), _r(vol.get(c) / L["vol_ma"].get(c, np.nan), 2),
-            _r(L["ret20"].get(c), 4), _r(L["ind_rank"].get(c), 2), bool(L["rs_ok"].get(c)), score,
+            _r(L["ret20"].get(c), 4), _r(L["ind_rank"].get(c), 2), bool(L["rs_ok"].get(c)),
+            None if sc is None else round(float(sc["total"])), None if sc is None else [round(float(sc[k])) for k in score.PARTS],
             bool(L["filt"].get(c)), _r(L["atr"].get(c, np.nan) / f, 3), _r(ma_w / f, 2),
             c in buy, c in watch, _r(m, 4), _r(fl / 1e4 if fl is not None else None, 0), _r(pc),
             _r(rsr.get(c), 2), _r(fi.get("loss_streak"), 0), _r(fi.get("dedt_q", np.nan) / 1e8, 2),

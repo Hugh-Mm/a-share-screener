@@ -229,6 +229,21 @@ td.empty { text-align: left; color: var(--text-secondary); cursor: default; padd
   background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; font-size: 14.5px; }
 .kv div span:first-child { display: block; color: var(--text-secondary); font-size: 13px; }
 
+/* 总分 */
+.sc { font-weight: 700; }
+.sc.hi { color: var(--accent); }
+.sc.lo { font-weight: 400; color: var(--text-secondary); }
+.sc-box { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.sc-box:empty { display: none; }
+.sc-box p { margin: 0; }
+.sc-t { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.sc-t b { font-size: 17px; }
+.kv .sc-t span:first-child, .kv .sc-r span:first-child { display: inline; }
+.sc-r { display: grid; grid-template-columns: 72px minmax(0, 320px) 28px; gap: 10px; align-items: center; }
+.sc-r i { height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; }
+.sc-r u { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+.sc-r b { text-align: right; }
+
 details.watch { margin: 6px 0 4px; }
 details.watch summary { cursor: pointer; color: var(--text-secondary); font-size: 14px; padding: 4px 0; }
 footer { padding-block: 16px 30px; color: var(--text-secondary); font-size: 13px; }

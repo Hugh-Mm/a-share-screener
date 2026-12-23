@@ -5,7 +5,7 @@
   1. 过滤：非 ST、上市满 60 天、20 日均成交额 ≥ 5000 万、当天未涨停、当天有成交
   2. 周线趋势：收盘 > 20 周均线，且 20 周均线向上
   3. 日线买点：最近 5 天 RSI<30 或出现底背离；当天 MACD 金叉；当天放量（> 前 5 日均量 1.5 倍）
-  4. 加分：跑赢沪深300（20 日）、所在行业强势；实盘另加融资余额增加、主力资金净流入
+  4. 旧加分：跑赢沪深300（20 日）、所在行业强势、底背离。检验下来方向是反的，只给以前的回测脚本复现用；网页的总分见 score.py
 """
 from __future__ import annotations
 
@@ -128,7 +128,7 @@ def compute(w: dict[str, pd.DataFrame], *, names: pd.Series, factor: pd.Series,
     buy = filt & trend & setup & trigger
     watch = filt & trend & setup & ~trigger
 
-    # ---- 加分
+    # ---- 旧加分（只给以前的回测脚本复现用，网页不再显示）
     cf = c.ffill()
     ret20 = cf / cf.shift(20) - 1
     idx = idx_close.reindex(c.index).ffill()

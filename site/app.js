@@ -63,6 +63,9 @@
     return asc ? r : -r;
   }
 
+  // 总分的 5 项，顺序和 screener/score.py 的 PARTS 一致
+  const PARTS = [["低换手", "20 日平均换手率越低越好"], ["成交额小", "20 日平均成交额越小越好"], ["跌得多", "收盘离 20 日均线越低越好"], ["扣非改善", "单季扣非比去年同期多出来的钱 ÷ 总市值"], ["营收增长", "单季营收同比"]];
+  const scoreText = (r) => (r.parts || []).map((x, i) => `${PARTS[i][0]} ${x}`).join(" · ");
   // 列定义
   const C = {
     code: { k: "code", t: "代码", left: true, f: (r) => esc(String(r.code || "").slice(2)) },
@@ -84,7 +87,7 @@
     rs: { k: "rs", t: "跑赢大盘", f: (r) => yes(r.rs), sv: (r) => +r.rs },
     margin: { k: "margin5", t: "融资5日", f: (r) => pct(r.margin5, 1), cls: (r) => updn(r.margin5) },
     flow: { k: "flow", t: "主力净流入(万)", tip: "东方财富估算，仅参考", f: (r) => (isNum(r.flow) ? r.flow.toFixed(0) : "-"), cls: (r) => updn(r.flow) },
-    score: { k: "score", t: "总分", f: (r) => `<b>${r.score}</b>` },
+    score: { k: "score", t: "总分", tip: "0~100，5 项各 20 分；用来避开低分股，不是买入信号", f: (r) => (isNum(r.score) ? `<span class="sc ${r.score >= 60 ? "hi" : r.score < 40 ? "lo" : ""}" title="${esc(scoreText(r))}">${r.score}</span>` : "-") },
     stop: { k: "stop", t: "止损价", tip: "现价 - 2×ATR", f: (r) => num(r.price - D.atr_mult * r.atr), sv: (r) => r.price - D.atr_mult * r.atr },
     rsr: { k: "rs_rank", t: "强度排名", tip: "过去120日涨幅的全市场百分位", f: (r) => pct(r.rs_rank, 0, false) },
     loss: { k: "loss_streak", t: "连亏季数", tip: "单季扣非净利润连续为负的季数", f: (r) => (isNum(r.loss_streak) ? (r.loss_streak >= 5 ? `<span class="warn">⚠ ${r.loss_streak}</span>` : r.loss_streak) : "-") },
@@ -591,8 +594,8 @@
   }
 
   // ---------------------------------------------------------------- 全市场
-  const AC = [C.name, C.code, C.ind, C.price, C.chg, C.amt, C.fmv, C.rsi, C.wrsi, C.macd, C.trend, C.dist, C.vr,
-    C.ret20, C.rsr, C.indr, C.dedt, C.loss, C.excl, C.score, C.sig];
+  const AC = [C.name, C.code, C.score, C.ind, C.price, C.chg, C.amt, C.fmv, C.rsi, C.wrsi, C.macd, C.trend, C.dist, C.vr,
+    C.ret20, C.rsr, C.indr, C.dedt, C.loss, C.excl, C.sig];
   let page = 0;
   const SIZE = 50;
   function initAll() {
@@ -617,7 +620,7 @@
     const sig = $("#f-sig").value;
     const rmin = parseFloat($("#f-rmin").value), rmax = parseFloat($("#f-rmax").value);
     const amt = parseFloat($("#f-amt").value);
-    const ck = (id) => $(id).checked;
+    const smin = parseFloat($("#f-smin").value), ck = (id) => $(id).checked;
     return S.filter((s) =>
       (!q || s.code.includes(q) || (s.name || "").toLowerCase().includes(q)) &&
       (!ind || s.industry === ind) &&
@@ -626,6 +629,7 @@
       (!ck("#f-safe") || !s.excl) && (!ck("#f-turn") || s.turn) &&
       (!sig || (sig === "O" ? s.buy || s.watch : s["s" + sig])) &&
       (isNaN(rmin) || (isNum(s.rsi) && s.rsi >= rmin)) && (isNaN(rmax) || (isNum(s.rsi) && s.rsi <= rmax)) &&
+      (isNaN(smin) || (isNum(s.score) && s.score >= smin)) &&
       (isNaN(amt) || (isNum(s.amt20) && s.amt20 >= amt)));
   }
   let lastSorted = [];
@@ -765,13 +769,16 @@
       ["周RSI", num(s.wrsi, 0)], ["MACD", s.macd], ["周线趋势", s.trend ? "向上" : "否"],
       ["距20周线", pct(s.ma_dist, 1)], ["20周均线", num(s.ma_w)], ["ATR(14)", num(s.atr)],
       ["止损参考", num(s.price - D.atr_mult * s.atr)], ["20日涨幅", pct(s.ret20, 1)], ["量比", num(s.vol_ratio)],
-      ["总分", s.score], ["强度排名", pct(s.rs_rank, 0, false)], ["流通市值", isNum(s.float_mv) ? num(s.float_mv, 0) + "亿" : "-"],
+      ["强度排名", pct(s.rs_rank, 0, false)], ["流通市值", isNum(s.float_mv) ? num(s.float_mv, 0) + "亿" : "-"],
       ["单季扣非", isNum(s.last_dedt) ? num(s.last_dedt) + "亿" : "-"], ["连亏季数", s.loss_streak ?? "-"],
       ["商誉/净资产", pct(s.gw_ratio, 0, false)], ["大股东质押", pct(s.pledge, 0, false)],
       ["30天解禁", pct(s.unlock30, 1, false)], ["股东户数变化", pct(s.holders_chg, 1)],
       ["风险", s.excl ? `<span class="warn">⚠ ${esc(s.excl)}</span>` : "无"],
     ] : [];
     $("#d-kv").innerHTML = kv.map(([k, v]) => `<div><span>${k}</span>${v}</div>`).join("");
+    $("#d-score").innerHTML = !s.price ? "" : !isNum(s.score) ? '<p class="sub">总分：没通过基础过滤（ST、成交太少、快要大额解禁、今天涨停等），不打分。</p>'
+      : `<div class="sc-t"><b>总分 ${s.score}</b><span class="sub">${s.score >= 60 ? "偏高" : s.score < 40 ? "偏低，历史上这类股票平均跑输" : "中间"} · 不是买入信号；策略选中的股票不用看它</span></div>` +
+        s.parts.map((x, i) => `<div class="sc-r" title="${PARTS[i][1]}"><span>${PARTS[i][0]}</span><i><u style="width:${x * 5}%"></u></i><b>${x}</b></div>`).join("");
     dCharts.forEach((c) => c.remove());
     dCharts = [];
     $("#d-status").textContent = "K线加载中…";
@@ -1156,13 +1163,12 @@
 
     const inds = D.industries;
     const max = Math.max(...inds.map((x) => Math.abs(x.ret20 || 0)), 0.01), zero = inds.some((x) => x.ret20 < 0) ? 50 : 0;
-    const top = Math.ceil(inds.length / 3);
     $("#ind-bars").innerHTML = inds.map((x, i) => {
       const v = x.ret20 || 0;
       const w = (Math.abs(v) / max) * (100 - zero);
       const style = v >= 0 ? `left:${zero}%;width:${w}%;background:var(--up)` : `left:${zero - w}%;width:${w}%;background:var(--down)`;
       return `<div class="bar-row" title="${esc(x.name)}：20日涨幅中位数 ${pct(v, 1)}，${x.n} 只" data-ind="${esc(x.name)}">` +
-        `<div>${esc(x.name)}${i < top ? ' <span class="tag">加分</span>' : ""}</div>` +
+        `<div>${esc(x.name)}</div>` +
         `<div class="bar-track"><div class="axis" style="left:${zero}%"></div><div class="bar ${v < 0 ? "neg" : ""}" style="${style}"></div></div>` +
         `<div class="val ${updn(v)}">${pct(v, 1)}</div></div>`;
     }).join("");

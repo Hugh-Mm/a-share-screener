@@ -223,11 +223,27 @@
         <label><input type="checkbox" id="f-rs"> 跑赢大盘</label>
         <label><input type="checkbox" id="f-safe"> 无基本面风险</label>
         <label><input type="checkbox" id="f-turn"> 扭亏股</label>
+        <span class="range">总分≥<input id="f-smin" type="number" min="0" max="100" step="5"></span>
         <span class="range">RSI <input id="f-rmin" type="number" min="0" max="100" placeholder="最小">–<input id="f-rmax" type="number" min="0" max="100" placeholder="最大"></span>
         <span class="range">成交额≥<input id="f-amt" type="number" min="0" step="0.5" placeholder="亿">亿</span>
         <button id="f-reset" class="ghost">重置</button>
         <button id="f-csv" class="ghost">导出 CSV</button>
       </div>
+      <details class="watch"><summary>总分怎么算，有没有用</summary>
+        <p class="hint">满分 100，5 项各 20 分，按当天在“通过基础过滤”的股票里的排名给分：<b>低换手</b>、<b>成交额小</b>、<b>离 20 日线低</b>（近期跌得多）、<b>单季扣非改善</b>、<b>营收增长</b>。没有数据的一项给 10 分，没通过过滤的不打分。</p>
+        <div class="tbl-wrap" style="max-width:560px"><table>
+          <thead><tr><th>总分</th><th>占比</th><th>之后 20 天和平均比（2017–2022）</th><th>2023 至今</th></tr></thead>
+          <tbody>
+            <tr><td>60 以上</td><td>24%</td><td class="up">+0.7%</td><td class="up">+0.4%</td></tr>
+            <tr><td>50~60</td><td>26%</td><td class="up">+0.5%</td><td class="up">+0.3%</td></tr>
+            <tr><td>40~50</td><td>25%</td><td>0.0%</td><td class="up">+0.1%</td></tr>
+            <tr><td>30~40</td><td>16%</td><td class="down">−0.8%</td><td class="down">−0.4%</td></tr>
+            <tr><td>30 以下</td><td>8%</td><td class="down">−2.2%</td><td class="down">−1.9%</td></tr>
+          </tbody></table></div>
+        <p class="hint" style="margin-top:12px"><b>主要用来避开低分股，不是买入信号。</b>高分股只比平均好一点：每次直接买分数最高的 5 只，扣完成本年化只有 +1.8%，最大回撤 −52%。它不参与三个主策略和 A、B、C 的买卖。<b>策略选中的股票也不要再用总分筛一遍</b>：在静水回踩的 1730 个信号里，分数高低和后面的收益没有关系。
+          2026-12-23 以前的旧总分（跑赢大盘、行业强、底背离各 1 分）方向是反的，分越高后面越差，已经换掉。详见
+          <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/score_test.md">总分检验</a>。</p>
+      </details>
       <div class="count" id="all-count"></div>
       <div class="tbl-wrap"><table id="all-table"></table></div>
       <div class="pager" id="pager"></div>
@@ -304,7 +320,7 @@
       <p class="hint" id="mkt-hint"></p>
       <div id="mkt-charts"></div>
       <h2>行业强度（申万一级，20 日涨幅中位数）</h2>
-      <p class="hint">排名前 1/3 的行业，个股加 1 分。</p>
+      <p class="hint">只看个热闹：回测里行业越强，里面的股票后面并没有涨得更好，所以不再给它加分。</p>
       <div id="ind-bars" class="bars"></div>
     </section>
 
@@ -357,6 +373,7 @@
         <button id="d-close" class="ghost" aria-label="关闭">✕</button>
       </div>
       <div class="kv" id="d-kv"></div>
+      <div class="kv sc-box" id="d-score"></div>
       <div class="legend" id="d-legend"></div>
       <div class="chart tall" id="d-k"></div>
       <div class="legend" id="d-legend2"></div>
