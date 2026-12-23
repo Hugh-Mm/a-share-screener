@@ -726,14 +726,17 @@
   }
 
   // ---------------------------------------------------------------- 图表工具
-  function mkChart(el, extra = {}) {
+  /** 滚轮和触控板留给页面滚动；左右拖动可以看以前的，但拖不出数据的两头（以前能一直推到只剩最早两根 K 线） */
+  function mkChart(el, { timeScale = {}, ...extra } = {}) {
     el.innerHTML = "";
     return LWC.createChart(el, Object.assign({
       autoSize: true,
       layout: { background: { type: "solid", color: css("--surface-1") }, textColor: css("--text-secondary"), fontSize: 11 },
       grid: { vertLines: { color: css("--grid") }, horzLines: { color: css("--grid") } },
       rightPriceScale: { borderColor: css("--border") },
-      timeScale: { borderColor: css("--border") },
+      timeScale: { borderColor: css("--border"), fixLeftEdge: true, fixRightEdge: true, ...timeScale },
+      handleScroll: { mouseWheel: false, vertTouchDrag: false },
+      handleScale: { mouseWheel: false },
       crosshair: { mode: 0 },
       localization: { locale: "zh-CN" },
     }, extra));
@@ -752,8 +755,15 @@
   }
 
   // ---------------------------------------------------------------- 个股详情
-  let dCharts = [];
+  let dCharts = [], dBars = 0, dOpen = 0;       // dOpen：第几次打开，K 线回来得晚时用来判断还要不要画
+  function dRange(n) {                          // 最近 n 根，0 = 全部
+    if (!dCharts.length) return;
+    $$("#d-range button").forEach((b) => { const on = +b.dataset.n === n; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+    dCharts[0].timeScale().setVisibleLogicalRange({ from: n ? Math.max(0, dBars - n) : 0, to: dBars - 1 });
+  }
+  $$("#d-range button").forEach((b) => { b.onclick = () => dRange(+b.dataset.n); });
   async function openStock(code) {
+    const me = ++dOpen;
     const s = byCode.get(code) || { code };
     $("#drawer").hidden = false;
     $("#d-title").textContent = `${s.name || ""} ${code}`;
@@ -777,14 +787,16 @@
     dCharts = [];
     $("#d-status").textContent = "K线加载中…";
     let k;
-    try { k = await loadKline(code); } catch (e) { $("#d-status").textContent = "K线加载失败（腾讯、同花顺接口都没取到），稍后再试。"; return; }
+    try { k = await loadKline(code); } catch (e) { if (me === dOpen) $("#d-status").textContent = "K线加载失败（腾讯、同花顺接口都没取到），稍后再试。"; return; }
+    if (me !== dOpen) return;
     if (!k.length) { $("#d-status").textContent = "没有K线数据"; return; }
     $("#d-status").textContent = "K线为前复权日线（腾讯或同花顺行情）。";
     const close = k.map((x) => x.close);
     const t = k.map((x) => x.time);
     const up = css("--up"), dn = css("--down"), s1 = css("--series-1"), s2 = css("--series-2");
 
-    const ck = mkChart($("#d-k"));
+    const same = { rightPriceScale: { borderColor: css("--border"), minimumWidth: 64 } };      // 三张图右边一样宽，上下的日期才对得齐
+    const ck = mkChart($("#d-k"), same);
     const cs = ck.addCandlestickSeries({ upColor: up, downColor: dn, borderUpColor: up, borderDownColor: dn, wickUpColor: up, wickDownColor: dn });
     cs.setData(k.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
     const vol = ck.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
@@ -800,7 +812,7 @@
     const e26 = ema(close, 26);
     const dif = ema(close, 12).map((x, i) => x - e26[i]);
     const dea = ema(dif, 9);
-    const cm = mkChart($("#d-macd"));
+    const cm = mkChart($("#d-macd"), same);
     const hist = cm.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false });
     hist.setData(t.map((time, i) => ({ time, value: 2 * (dif[i] - dea[i]), color: dif[i] >= dea[i] ? up : dn })));
     const sd = line(cm, s1), se = line(cm, s2);
@@ -809,7 +821,7 @@
     legend($("#d-legend2"), [{ name: "DIF", s: sd, color: s1 }, { name: "DEA", s: se, color: s2 }], cm, (v) => num(v, 3));
 
     const r = rsiArr(close);
-    const cr = mkChart($("#d-rsi"));
+    const cr = mkChart($("#d-rsi"), same);
     const sr = line(cr, s1);
     sr.setData(t.map((time, i) => (r[i] == null ? { time } : { time, value: r[i] })));  // 空值用占位点，保证三图对齐
     [30, 70].forEach((p) => sr.createPriceLine({ price: p, color: css("--text-secondary"), lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: String(p) }));
@@ -824,9 +836,10 @@
       dCharts.forEach((o) => o !== c && o.timeScale().setVisibleLogicalRange(rg));
       syncing = false;
     }));
-    ck.timeScale().setVisibleLogicalRange({ from: k.length - 120, to: k.length + 2 });
+    dBars = k.length;
+    dRange(120);
   }
-  function closeDrawer() { $("#drawer").hidden = true; dCharts.forEach((c) => c.remove()); dCharts = []; }
+  function closeDrawer() { dOpen++; $("#drawer").hidden = true; dCharts.forEach((c) => c.remove()); dCharts = []; }
   $("#d-close").onclick = closeDrawer;
   $("#drawer").onclick = (e) => { if (e.target.id === "drawer") closeDrawer(); };
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#drawer").hidden) closeDrawer(); });
