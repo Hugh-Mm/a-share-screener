@@ -226,10 +226,12 @@
   // ---------------------------------------------------------------- 纸上交易
   let paperDone = false;
   const money = (x) => (isNum(x) ? Math.round(x).toLocaleString("zh-CN") : "-");
-  const PCOL = { JS: "--series-1", AN: "--series-2", A: "--series-3", B: "--series-4", C: "--series-5", MX: "--series-6", M2: "--series-6", DL: "--series-7" };   // 颜色跟着账户走
+  const PCOL = { JS: "--series-1", AN: "--series-2", A: "--series-3", B: "--series-4", C: "--series-5", MX: "--series-6", M2: "--series-6", DL: "--series-7", SP: "--series-8" };   // 颜色跟着账户走
   const PDOT = { M2: true };       // 用点线的账户：两策略组合和三策略组合同色，靠点线区分
   const COMBO = { MX: ["三策略组合", ["JS", "DL", "AN"]], M2: ["两策略组合", ["DL", "AN"]] };       // 和 config 的 paper.combos 一致
+  const isTop = (b) => b.source === "combo" || b.source === "simple";       // 默认就列出来的：两个组合 + 简单做法；其余勾选后才显示
   const COMBO_BT = {
+    SP: '用来对照：不挑买点、不挑参数，只买波动小、换手低、市净率低的。回测 2017 年至今年化 +7.9%，最大回撤 −23%；规则没见过的 2011–2016 年，年化 +9.9%，最大回撤 −34%。<b>两段差不多，是目前最靠得住的一个</b>，但涨得慢，2015 年之后有过约 8 年没创新高；而且常有一半左右是银行股。',
     MX: '回测（2017 年至今）：年化 +18.2%，最大回撤 −14%。但规则就是用这段数据挑的；放到没见过的 2011–2016 年，<b>年化只有 +1.4%，最大回撤 −43%</b>。以后多半落在两者之间，只用亏一半也不影响生活的钱。详见“研究”里的“读书”。',
     M2: '三策略组合去掉静水回踩，2026-12-23 加进来并排比较，2027-06-22 冻结期结束时再决定用哪个。回测（2017 年至今）：年化 +19.1%，最大回撤 −16%；放到没见过的 2011–2016 年，年化 +1.9%，最大回撤 −38%。两段都和三策略组合差不多。',
   };
@@ -239,7 +241,7 @@
     const P = D.paper;
     if (!P || !P.books || !P.books.length) { $("#pp-sum").innerHTML = '<tr><td class="empty">还没有纸上交易数据。</td></tr>'; return; }
     $("#pp-cap").textContent = money(P.capital);
-    const ord = ["MX", "M2", "JS", "DL", "AN"];           // 组合和主策略排前面
+    const ord = ["MX", "M2", "SP", "JS", "DL", "AN"];     // 组合、对照和主策略排前面
     P.books.sort((x, y) => (ord.indexOf(base(x.key)) + 1 || 9) - (ord.indexOf(base(y.key)) + 1 || 9));
     $$("#pp-group button").forEach((b) => { b.onclick = () => paperGroup(b.dataset.g); });
     $("#pp-all").onchange = () => paperGroup(curGroup);
@@ -264,12 +266,12 @@
   };
   /** 用 cap 元、从 start 那天收盘开始按规则 k 做，整理成和其他纸上账户一样的格式 */
   function mineBook(T, k, cap, start, o) {
-    const Q = D.paper.plan, rules = Q.rules, cb = COMBO[k], sl = cap >= Q.switch_at ? Q.big_slots : Q.small_slots, parts = cb ? Object.fromEntries(cb[1].map((p) => [p, sl[p]])) : { [k]: rules[k].slots };
+    const Q = D.paper.plan, rules = Q.rules, cb = COMBO[k], sl = cap >= Q.switch_at ? Q.big_slots : Q.small_slots, parts = cb ? Object.fromEntries(cb[1].map((p) => [p, sl[p]])) : { [k]: Sim.slotsOf(rules[k], cap) };
     const x = Sim.run(T, cap, start, parts, rules, o);
     if (!x) return null;
     const live = D.date >= x.end, i0 = T.days.findIndex((d) => d.d === x.start), end = T.days[T.days.length - 1], idx0 = T.days[i0].idx, idxAt = Object.fromEntries(T.days.map((d) => [d.d, d.idx]));
     const idxNow = live && D.date > x.end ? D.market.close : end.idx, name = (c) => nameOf(c) === c ? T.names[c] || c : nameOf(c), since = (a, b) => `同期沪深300 ${pct(b / a - 1, 1)}`;
-    const out = { key: "U." + k, name: cb ? cb[0] : rules[k].name, group: "mine", source: cb ? "combo" : { JS: "jingshui", DL: "duli", AN: "anchor" }[k] || k, start: x.start, capital: cap, cash: 0, fees: 0,
+    const out = { key: "U." + k, name: cb ? cb[0] : rules[k].name, group: "mine", source: cb ? "combo" : { JS: "jingshui", DL: "duli", AN: "anchor", SP: "simple" }[k] || k, start: x.start, capital: cap, cash: 0, fees: 0,
       slots: Object.values(parts).reduce((a, b) => a + b, 0), take_profit: cb ? null : rules[k].take_profit, max_days: cb ? null : rules[k].max_days, positions: [], closed: [], pending_buys: [], pending_sells: [], skipped: [], loss_causes: {}, parts: [], tape_end: x.end };
     let eq = 0;
     Object.entries(x.parts).forEach(([q, b]) => {
@@ -304,7 +306,7 @@
   const mineSet = () => { const m = readLS(MK) || {}, h = getP(); return { cap: m.cap || (h && h.cap) || 20000, start: m.start || "" }; };
   let mineBooks = [];
 
-  /** 金额变了：重算 8 种规则，再画推荐、历史表现和账户 */
+  /** 金额变了：重算 9 种规则，再画推荐、历史表现和账户 */
   async function drawMinePaper() {
     const m = mineSet();
     $("#pp-cap-in").value = m.cap;
@@ -312,11 +314,11 @@
     try { T = await loadTape(); } catch (e) { $("#pp-mine-msg").textContent = "每日记录还没有生成，等下一次收盘更新后再看。"; mineBooks = []; return false; }
     const ds = T.days.map((d) => d.d), start = ds.includes(m.start) ? m.start : ds[0], last = ds[ds.length - 1], o = mineOpt(m.cap);
     $("#pp-start").innerHTML = ds.slice().reverse().map((d) => `<option value="${d}"${d === start ? " selected" : ""}>${d}${d === last ? "（最新，等于现在开始）" : d === ds[0] ? "（最早）" : ""}</option>`).join("");
-    mineBooks = ["MX", "M2", "JS", "DL", "AN", "A", "B", "C"].map((k) => mineBook(T, k, m.cap, start, o)).filter(Boolean);
+    mineBooks = ["MX", "M2", "SP", "JS", "DL", "AN", "A", "B", "C"].map((k) => mineBook(T, k, m.cap, start, o)).filter(Boolean);
     const Q = D.paper.plan, no = [!o.boards.gem && "创业板（开通要日均资产 10 万）", !o.boards.star && "科创板（要 50 万）"].filter(Boolean);
-    $("#pp-mine-msg").innerHTML = `${no.length ? `这个金额默认不买${no.join("、")}；` : ""}三策略组合最多 ${m.cap >= Q.switch_at ? 13 : 8} 只，两策略组合最多 ${m.cap >= Q.switch_at ? 8 : 5} 只；佣金每笔最低 ${Q.min_fee} 元；一手超过每只的额度就换下一只。` + (m.cap < 10000 ? ' <span class="up">不到 1 万时手续费占比很高，看下面的历史表现。</span>' : "");
+    $("#pp-mine-msg").innerHTML = `${no.length ? `这个金额默认不买${no.join("、")}；` : ""}三策略组合最多 ${m.cap >= Q.switch_at ? 13 : 8} 只，两策略组合最多 ${m.cap >= Q.switch_at ? 8 : 5} 只，简单做法 ${Sim.slotsOf(Q.rules.SP, m.cap)} 只（钱越少只数越少，免得手续费太高）；佣金每笔最低 ${Q.min_fee} 元；一手超过每只的额度就换下一只。` + (m.cap < 10000 ? ' <span class="up">不到 1 万时手续费占比很高，看下面的历史表现。</span>' : "");
     const pick = $("#pp-rec-pick"), was = pick.value;
-    pick.innerHTML = mineBooks.filter((b) => $("#pp-all").checked || b.source === "combo").map((b) => `<option value="${b.key}">${esc(b.name)}</option>`).join("");
+    pick.innerHTML = mineBooks.filter((b) => $("#pp-all").checked || isTop(b)).map((b) => `<option value="${b.key}">${esc(b.name)}</option>`).join("");
     if (mineBooks.some((b) => b.key === was)) pick.value = was;
     pick.onchange = drawRec;
     drawRec();
@@ -348,19 +350,21 @@
     $("#pp-tier-box").hidden = !TI;
     if (!TI) return;
     const cs = TI.caps, x = Math.min(Math.max(cap, cs[0]), cs[cs.length - 1]), i = Math.max(0, Math.min(cs.length - 2, cs.findIndex((c) => c >= x) - 1)), w = (Math.log(x) - Math.log(cs[i])) / (Math.log(cs[i + 1]) - Math.log(cs[i]));
-    const at = (k, j) => TI.rules[k][i][j] * (1 - w) + TI.rules[k][i + 1][j] * w, big = cs.length - 1;
+    const at = (k, j) => TI.rules[k][i][j] * (1 - w) + TI.rules[k][i + 1][j] * w;
     $("#pp-tier-t").textContent = `${yuan(cap)}的历史表现`;
     $("#pp-bt")._sort = null;
-    table($("#pp-bt"), [{ k: "name", t: "规则", left: true }, { k: "a", t: "年化", f: (r) => pct(r.a, 1), cls: (r) => updn(r.a) }, { k: "b", t: "最大回撤", f: (r) => pct(r.b, 0) },
-      { k: "f", t: "手续费占资产", tip: "平均每年", f: (r) => pct(r.f, 1, false) }, { k: "h", t: "平均仓位", f: (r) => pct(r.h, 0, false) }, { k: "c", t: "100 万时年化", f: (r) => pct(r.c, 1), cls: (r) => updn(r.c) }],
-    mineBooks.filter((m) => $("#pp-all").checked || m.source === "combo").map((m) => { const k = base(m.key); return { name: m.name, a: at(k, 0), b: at(k, 1), f: at(k, 2), h: at(k, 3), c: TI.rules[k][big][0] }; }));
+    const ago = (k, j) => (TI.old && TI.old[k] ? TI.old[k][i][j] * (1 - w) + TI.old[k][i + 1][j] * w : null);
+    table($("#pp-bt"), [{ k: "name", t: "规则", left: true, f: (r) => esc(r.name) + (r.o == null ? "（偏高）" : "") }, { k: "o", t: "2011–2016", tip: "年化，规则没见过的年份", f: (r) => pct(r.o, 1), cls: (r) => updn(r.o) }, { k: "p", t: "最大回撤", f: (r) => pct(r.p, 0) },
+      { k: "a", t: "2017 至今", tip: "年化，规则就是用这段数据挑的", f: (r) => pct(r.a, 1), cls: (r) => updn(r.a) }, { k: "b", t: "最大回撤", f: (r) => pct(r.b, 0) },
+      { k: "f", t: "手续费占资产", tip: "平均每年", f: (r) => pct(r.f, 1, false) }, { k: "h", t: "平均仓位", f: (r) => pct(r.h, 0, false) }],
+    mineBooks.filter((m) => $("#pp-all").checked || isTop(m)).map((m) => { const k = base(m.key); return { name: m.name, o: ago(k, 0), p: ago(k, 1), a: at(k, 0), b: at(k, 1), f: at(k, 2), h: at(k, 3) }; }));
   }
   let TI = null;                  // capital_tiers.json
 
   async function paperGroup(g) {
     const P = D.paper, sm = g === "mine";
     if (sm && !(await drawMinePaper())) { if (!$("#pp-pick").options.length) return paperGroup("big"); return; }
-    const all = $("#pp-all").checked, books = (sm ? mineBooks : P.books.filter((b) => (b.group || "big") === g)).filter((b) => all || b.source === "combo");
+    const all = $("#pp-all").checked, books = (sm ? mineBooks : P.books.filter((b) => (b.group || "big") === g)).filter((b) => all || isTop(b));
     curGroup = g;
     $$("#pp-group button").forEach((b) => {
       const on = b.dataset.g === g;
@@ -415,16 +419,19 @@
     const b = curBooks.find((x) => x.key === key);
     if (!b) return;
     const combo = b.source === "combo";
-    const rule = combo ? `资金平分成 ${b.parts.length} 份，各按自己的规则买卖；每 12 个月重新平分一次` : b.source === "anchor" ? `跟随压舱石调仓（每 4 周），等权 ${b.slots} 只` : b.source === "anchor_small" ? "跟随压舱石小资金版每周调仓，等权 5 只" : b.source === "duli" ? `恐慌时才买，${b.slots} 只，持有 ${b.max_days} 个交易日` : `最多 ${b.slots} 只；收盘涨到 +${(b.take_profit * 100).toFixed(0)}% 或满 ${b.max_days} 个交易日卖出`;
+    const sq = b.source === "simple", nx = (D.paper.simple || {}).next;
+    const rule = sq ? `按波动小、换手低、市净率低排名，买最靠前的 ${b.slots} 只，每只一样多；每 4 周收盘看一次，跌出前 ${b.slots * 3} 名才换${nx ? `，下次 ${md(nx)}` : ""}；不设止损` : combo ? `资金平分成 ${b.parts.length} 份，各按自己的规则买卖；每 12 个月重新平分一次` : b.source === "anchor" ? `跟随压舱石调仓（每 4 周），等权 ${b.slots} 只` : b.source === "anchor_small" ? "跟随压舱石小资金版每周调仓，等权 5 只" : b.source === "duli" ? `恐慌时才买，${b.slots} 只，持有 ${b.max_days} 个交易日` : `最多 ${b.slots} 只；收盘涨到 +${(b.take_profit * 100).toFixed(0)}% 或满 ${b.max_days} 个交易日卖出`;
     $("#pp-tiles").innerHTML = [["总资产", money(b.equity)], ["总收益", pct(b.ret)], ["现金", money(b.cash)],
       ["已实现 / 浮动盈亏", `${money(b.realized)} / ${money(b.unrealized)}`],
       ["最好一笔", b.best ? `${esc(b.best.name)} ${pct(b.best.ret, 1)}` : "-"], ["最差一笔", b.worst ? `${esc(b.worst.name)} ${pct(b.worst.ret, 1)}` : "-"],
     ].map(([l, v]) => `<div class="tile"><div class="v">${v}</div><div class="l">${l}</div></div>`).join("");
     ["pos", "closed", "causes", "orders", "skip", "parts"].forEach((id) => { $("#pp-" + id)._sort = null; });
     $("#pp-rule").textContent = "规则：" + rule + "。";
-    $("#pp-combo").hidden = !combo;
+    $("#pp-combo").hidden = !combo && !sq;
     $("#pp-combo-bt").hidden = b.group !== "big";
-    if (combo) { $("#pp-combo-bt").innerHTML = COMBO_BT[base(b.key)] || ""; $("#pp-combo-t").textContent = b.parts.length === 2 ? "两份资金" : "三份资金"; }
+    $("#pp-combo-t").hidden = $("#pp-parts-box").hidden = !combo;
+    $("#pp-combo-bt").innerHTML = COMBO_BT[base(b.key)] || "";
+    if (combo) { $("#pp-combo-t").textContent = b.parts.length === 2 ? "两份资金" : "三份资金"; }
     if (combo) table($("#pp-parts"), [{ k: "name", t: "策略", left: true }, { k: "equity", t: "资金", f: (r) => money(r.equity) },
       { k: "weight", t: "占比", f: (r) => pct(r.weight, 1, false) }, { k: "ret", t: "收益", f: (r) => pct(r.ret), cls: (r) => updn(r.ret) },
       { k: "cash", t: "其中现金", f: (r) => money(r.cash) }, { k: "n", t: "持仓", f: (r) => `${r.n}/${r.slots}` },

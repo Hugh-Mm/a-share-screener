@@ -27,6 +27,7 @@
   --series-5: #9b59d0;
   --series-6: #4a7c1f;
   --series-7: #d6409f;
+  --series-8: #8a5a2b;
   --wrap: 1720px;             /* 内容最宽多少，两边留一样宽的空白 */
   --side: max(24px, calc((100% - var(--wrap)) / 2));
 }

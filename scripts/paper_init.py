@@ -5,9 +5,12 @@
 压舱石小资金版还没有状态时，也按这一天的排名建好。之后由 scripts/run.py 每天收盘结算。
 
     python scripts/paper_init.py
+    python scripts/paper_init.py --simple-from 2026-12-22     # 简单做法：从指定那天收盘起步（和别的账户同一天，才好并排比），
+                                                              # 之后的每个交易日用当天真实的开盘价、收盘价补算；每日记录也补上名单和价格
 """
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -17,7 +20,75 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from screener import abc_rules, anchor, duli, fundpanel, jingshui, paper, sources, store, strategy  # noqa: E402
+from screener import abc_rules, anchor, duli, fundpanel, jingshui, paper, simple, sources, store, strategy, tape  # noqa: E402
+
+
+def backfill_simple(day0: str) -> int:
+    """简单做法从 day0 收盘起步，补算到账户最后结算的那天。规则是机械的，没有需要挑选的地方。"""
+    cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    st = paper.load()
+    keys = [k for k, b in paper.books_cfg(cfg).items() if b["source"] == "simple"]
+    if any(k in st["books"] for k in keys):
+        print("简单做法的账户已经有了，跳过。")
+        return 0
+    end = pd.Timestamp(st["settled"])
+    w = strategy.to_wide(store.load_daily(end - pd.Timedelta(days=620)).query("date <= @end"))
+    codes, dates = list(w["close"].columns), w["close"].index
+    names = store.read_meta("universe").set_index("code")["name"].reindex(codes).fillna("")
+    cur = store.read_meta("factors").set_index("code")["factor"].reindex(codes)
+    F = store.hist_wide("factor", dates, codes).fillna(cur)
+    idx = store.read_meta("index").set_index("date")["close"].astype(float)
+    idx.index = pd.to_datetime(idx.index)
+    ind_map = store.read_meta("industry").drop_duplicates("code").set_index("code")["industry"]
+    lim = pd.Series([sources.limit_pct(c, names.get(c, "")) for c in codes], index=codes)
+    i0 = dates.get_loc(pd.Timestamp(day0))
+    # 用 day0 当天能看到的数据排名
+    v = {k: x.iloc[: i0 + 1] for k, x in w.items()}
+    qfq = v["close"] / cur.values
+    fund = fundpanel.build(v["close"].index, codes, qfq, cfg, live=True)
+    amt20 = (v["volume"] * 100 * qfq).rolling(20, min_periods=10).mean()
+    pl = jingshui.pool(v, qfq, fund, {"amt20": amt20}, names, cfg)
+    sp = simple.update({"last_rebalance": None, "list": []}, dates[i0], pl, fund, cfg)
+    print(f"{day0} 排名：股票池 {len(pl)} 只，前 20 名", [names[c] for c in sp["list"][:20]])
+    new = {"books": {}, "combos": {}, "settled": day0, "decided": None}
+    cfg1 = {**cfg, "paper": {**cfg["paper"], "combos": {}, "small": {**cfg["paper"]["small"], "combos": {}, "books": ["SP"]}, "books": {"SP": cfg["paper"]["books"]["SP"]}}}
+    al, px = {"simple": sp["list"]}, {}
+    for t in range(i0, len(dates)):
+        day, f = f"{dates[t]:%Y-%m-%d}", F.iloc[t]
+        pv = w["close"].iloc[:t].ffill().iloc[-1] / f
+        qi = pd.DataFrame({"price": w["close"].iloc[t] / f, "open": w["open"].iloc[t] / f, "high": w["high"].iloc[t] / f, "volume": w["volume"].iloc[t].fillna(0),
+                           "prev_close": pv, "limit_up": (pv * (1 + lim)).round(2), "limit_down": (pv * (1 - lim)).round(2)})
+        ctx = {"close": w["close"].iloc[: t + 1], "idx": idx[idx.index <= dates[t]], "ind_map": ind_map, "names": names, "forecast": fundpanel._read("forecast"), "trade_days": dates}
+        if t == i0:
+            paper.ensure_books(new, cfg1, day, float(idx.loc[dates[t]]))
+        else:
+            paper.settle(new, day, qi, f, cfg1, ctx)
+        paper.decide(new, day, {}, al, qi, f, cfg1, ctx)
+        px[day] = (qi, f)
+    st["books"].update(new["books"])
+    paper.save(st)
+    for m in tape.months():                                  # 每日记录补上名单和这些股票的价格
+        p = tape.DIR / f"{m}.json"
+        book = json.loads(p.read_text(encoding="utf-8"))
+        for x in book["days"]:
+            if x["d"] < day0 or x["d"] not in px:
+                continue
+            qi, f = px[x["d"]]
+            x["sig"]["SP"] = sp["list"]
+            for c in sp["list"]:
+                q = tape.row(qi.loc[c])
+                if q and c not in x["px"]:
+                    x["px"][c] = q
+                h, fv = book["fac"].setdefault(c, []), round(float(f[c]), 8)
+                if (not h or h[-1][1] != fv) and (not h or h[-1][0] < x["d"]):
+                    h.append([x["d"], fv])
+                book["names"][c] = names[c]
+        p.write_text(json.dumps(book, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    for k in keys:
+        b = st["books"][k]
+        print(k, b["name"], f"资金 {b['capital']:.0f}，持有 {len(b['positions'])} 只，现金 {b['cash']:.0f}，净值 {b['nav']}")
+        print("   ", [(p["name"], p["shares"], round(p["buy_open"], 2)) for p in b["positions"]], "没成交", [(x["name"], x["why"]) for x in b["skipped"]], "明天买", [o["name"] for o in b["pending_buys"]])
+    return 0
 
 
 def main() -> int:
@@ -95,4 +166,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(backfill_simple(sys.argv[2]) if sys.argv[1:2] == ["--simple-from"] else main())

@@ -2,7 +2,7 @@
 
 文件：data/portfolio/tape/YYYY-MM.json，一个月一个，只追加。
   {"names": {代码: 名称}, "fac": {代码: [[日期, 复权因子], ...]（只在变化时记）}, "days": [
-     {"d": 日期, "i": 第几个交易日（只用来算隔了几天）, "idx": 沪深300 收盘, "sig": {"JS": [...], "DL": [...], "AN": [...], "A": [...], "B": [...], "C": [...]},
+     {"d": 日期, "i": 第几个交易日（只用来算隔了几天）, "idx": 沪深300 收盘, "sig": {"JS": [...], "DL": [...], "AN": [...], "SP": [...], "A": [...], "B": [...], "C": [...]},
       "px": {代码: [开盘, 收盘] 或 [开盘, 收盘, 标记]}}]}
 标记：1 = 开盘涨停买不进，2 = 一字跌停卖不出，4 = 当天没有成交。
 价格记的是信号里出现过的股票，出现后再跟踪 KEEP 个交易日（最长的持有期是 60 天，留了余量）。
@@ -30,7 +30,7 @@ def _num(x, nd):
 
 
 def signals(lists: dict, anchor_lists: dict) -> dict:
-    return {**{k: list(lists.get(v) or []) for k, v in KEYS.items()}, "AN": list(anchor_lists.get("anchor") or [])}
+    return {**{k: list(lists.get(v) or []) for k, v in KEYS.items()}, "AN": list(anchor_lists.get("anchor") or []), "SP": list(anchor_lists.get("simple") or [])}
 
 
 def row(q, nd: int = 3) -> list | None:

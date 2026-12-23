@@ -9,6 +9,7 @@
 独立思考（round: true）：恐慌日才买，一轮全部卖完才开下一轮；持有满 max_days 个交易日卖出，不止盈；
   单子里前 slots 只是正选，后面的是替补（正选开盘买不进时按顺序补上）
 压舱石：跟随压舱石的持仓名单，调仓时卖出被剔除的、买入新进的，等权
+简单做法：每 4 周按排名记一次前 60 名（screener/simple.py）；持有的跌出前"只数 × 3"名就卖，空位按排名从前往后补
 组合账户（config 的 paper.combos）：起始资金平分成几份，每份是一个子账户（键名如 MX.JS），各自按对应策略的规则下单，合起来算净值；
   每 rebalance_months 个月拉平一次：只在子账户之间转现金，不为此卖股票，转不够的等有现金了再转（最多等 90 天）
 小账户（config 的 paper.small，键名前加 S.，如 S.JS、S.MX.JS）：同样的规则、2 万元起始资金，另外加上小资金的限制：
@@ -27,7 +28,7 @@ import math
 import numpy as np
 import pandas as pd
 
-from . import store
+from . import simple, store
 
 STATE = store.DATA / "portfolio" / "paper.json"
 
@@ -98,10 +99,10 @@ def _small_flags(sm: dict) -> dict:
 def books_cfg(cfg: dict) -> dict:
     """全部账户的规则：单策略账户 + 组合的子账户（带 combo 字段）+ 2 万元小账户（带 small 字段）。"""
     P = cfg["paper"]
-    out = dict(P["books"])
+    out = {k: _slots(b, float(P["capital"]), cfg) for k, b in P["books"].items()}
     sm = P.get("small") or {}
     for k in sm.get("books") or []:
-        out["S." + k] = {**P["books"][k], **_small_flags(sm), "capital": float(sm["capital"])}
+        out["S." + k] = {**_slots(P["books"][k], float(sm["capital"]), cfg), **_small_flags(sm), "capital": float(sm["capital"])}
     for ck, c in combos_cfg(cfg).items():
         for p in c["parts"]:
             b = {**P["books"][p], **c["flags"], "combo": ck, "part": p, "capital": c["capital"] / len(c["parts"])}
@@ -109,6 +110,11 @@ def books_cfg(cfg: dict) -> dict:
                 b["slots"] = c["slots"][p]
             out[f"{ck}.{p}"] = b
     return out
+
+
+def _slots(b: dict, cap: float, cfg: dict) -> dict:
+    """简单做法的只数按金额定。"""
+    return {**b, "slots": simple.slots(cap, cfg)} if b["source"] == "simple" else b
 
 
 def no_right(code: str) -> str | None:
@@ -315,6 +321,7 @@ def plan_cfg(cfg: dict) -> dict:
     bc = cfg["backtest"]
     rules = {k: {"name": b["name"], "slots": b.get("slots") or cfg["anchor"]["hold"], "take_profit": b.get("take_profit"), "max_days": b.get("max_days"), "round": bool(b.get("round"))}
              for k, b in P["books"].items()}
+    rules["SP"] |= {"slots": simple.slots(float(P["capital"]), cfg), "by_cap": cfg["simple"]["by_cap"], "keep_mult": cfg["simple"]["keep_mult"]}
     return {**P["plan"], "rules": rules, "keep_rank": cfg["anchor"]["keep_rank"], "rebalance_months": P["combos"]["MX"].get("rebalance_months") or 12, "take_profit": P["books"]["JS"]["take_profit"], "js_days": P["books"]["JS"]["max_days"], "dl_days": P["books"]["DL"]["max_days"],
             "commission": bc["commission"], "stamp_tax": bc["stamp_tax"], "slippage": bc["slippage"]}
 
@@ -335,7 +342,15 @@ def decide(state: dict, day: str, lists: dict, anchor_lists: dict, qi: pd.DataFr
             continue
         held = {p["code"]: p for p in book["positions"]}
         selling = {o["code"] for o in book["pending_sells"]}
-        if b["source"].startswith("anchor"):
+        if b["source"] == "simple":
+            slots = b["slots"]
+            zone = list(anchor_lists.get("simple") or [])[: slots * cfg["simple"]["keep_mult"]]      # 名单取不到时为空：不买也不卖
+            for c in held:
+                if zone and c not in zone and c not in selling:
+                    book["pending_sells"].append({"code": c, "decided": day, "reason": f"调仓：排名跌出前 {slots * cfg['simple']['keep_mult']} 名", "kind": "调仓"})
+            cands = [c for c in zone if c not in held]
+            note = f"{b['name']}，排名靠前"
+        elif b["source"].startswith("anchor"):
             target = list(dict.fromkeys(anchor_lists.get(b["source"], [])))
             tset = set(target)
             keep_rank = b.get("keep_rank") or cfg["anchor"]["keep_rank"]

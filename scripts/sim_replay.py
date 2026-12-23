@@ -34,7 +34,7 @@ def main():
         t, day = 60 + i, f"{d:%Y-%m-%d}"
         f, pv = F.iloc[t], cf.iloc[t - 1] / F.iloc[t]
         qi = pd.DataFrame({"price": w["close"].iloc[t] / f, "open": w["open"].iloc[t] / f, "high": w["high"].iloc[t] / f, "volume": w["volume"].iloc[t].fillna(0),
-                           "prev_close": pv, "limit_up": pv * (1 + lim), "limit_down": pv * (1 - lim)})
+                           "prev_close": pv, "limit_up": (pv * (1 + lim)).round(2), "limit_down": (pv * (1 - lim)).round(2)})      # 涨跌停价到分，和真实行情一样
         r = np.random.default_rng(1000 + i)
         live = [c for c in codes if np.isfinite(qi.at[c, "price"])]
         pick = lambda n: [str(c) for c in r.choice(live, n, replace=False)]  # noqa: E731
@@ -42,7 +42,9 @@ def main():
             an = an[1:] + [next(c for c in live[i % 50:] if c not in an)]
         strong = (i // 40) % 2 == 0
         lists = {"jingshui": pick(4) if i % 3 == 0 else [], "duli": pick(20) if i % 17 == 5 else [], **{k: pick(6) if strong else [] for k in "ABC"}}
-        al = {"anchor": list(an)}
+        if i % 20 == 0 and i != 80:                                 # 简单做法：每 20 天换一次排名；第 80 天故意给空名单，检查不会清仓
+            sp = [str(c) for c in np.random.default_rng(i // 40).permutation(live)[: 60 - i % 7]][(i // 20) % 2 * 9:]
+        al = {"anchor": list(an), "simple": [] if i == 80 else sp}
         idx = float(ix[ix.index <= d].iloc[-1])
         ctx = {"close": w["close"].iloc[: t + 1], "idx": ix[ix.index <= d], "ind_map": ind, "names": names, "forecast": None, "trade_days": dates}
         paper.ensure_books(st, cfg, day, idx)

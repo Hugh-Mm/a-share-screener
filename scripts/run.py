@@ -23,7 +23,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from screener import abc_rules, anchor, duli, fundpanel, jingshui, paper, score, site_data, sources, store, strategy, tape  # noqa: E402
+from screener import abc_rules, anchor, duli, fundpanel, jingshui, paper, score, simple, site_data, sources, store, strategy, tape  # noqa: E402
 
 REPORTS = ROOT / "reports"
 
@@ -489,6 +489,15 @@ def main() -> int:
     except Exception as e:
         print("静水回踩计算失败：", e)
 
+    # ---- 简单做法（同一个因子池，不挑买点，每 4 周按排名换一次）
+    sp = simple.load()
+    try:
+        if mode == "close" and not args.no_save:
+            sp = simple.update(sp, today, pl, fund, cfg)
+    except Exception as e:
+        print("简单做法计算失败，沿用上次的名单：", e)
+    anchor_lists["simple"] = sp["list"]
+
     # ---- 独立思考（大盘恐慌时买"业绩改善 + 前期跌得多"的股票）
     dl_out, dl_buy = None, []
     try:
@@ -525,6 +534,7 @@ def main() -> int:
             paper.save(st)
         if st.get("books"):
             paper_out = paper.summary(st, qi, fac_now, cfg, ctx, day)
+            paper_out["simple"] = {"last": sp["last_rebalance"], "next": simple.next_date(sp, cfg)}
     except Exception as e:
         import traceback
         traceback.print_exc()

@@ -126,6 +126,17 @@ anchor:
   every_weeks: 4           # 每 4 周调一次
   max_gap_days: 31         # 距上次调仓超过 31 天也调（周五休市时）
 
+# 简单做法（2026-12-23 加的对照账户，不挑参数）：低波动 + 低换手 + 低 PB 排名，多拿几只，每 4 周看一次。见 screener/simple.py、reports/books_review.md
+simple:
+  name: 简单做法
+  list: 60                 # 每次记下前 60 名
+  keep_mult: 3             # 持有的跌出前"只数 × 3"名才卖，补买也只在这个范围里
+  by_cap: [[0, 3], [20000, 5], [50000, 10], [100000, 20]]    # [金额起点, 只数]：每只约 4000 元以上，钱少时少拿几只（scripts/capital_tiers.py slots）
+  loss_quarters: 2         # 排除连续 2 季扣非亏损、近 4 季合计亏损的；其余过滤和静水回踩的因子池一样
+  rebalance_weekday: 4     # 周五收盘
+  every_weeks: 4
+  max_gap_days: 31
+
 # 静水回踩：因子池（低波动 + 低换手 + 低 PB 排名前 10%）里的完整版新版 A 信号。见 screener/jingshui.py
 jingshui:
   name: 静水回踩
@@ -163,6 +174,7 @@ paper:
     JS: {name: 静水回踩, source: jingshui, slots: 5, take_profit: 0.25, max_days: 60}
     DL: {name: 独立思考, source: duli, slots: 5, take_profit: null, max_days: 10, round: true}   # 恐慌日才买；一轮卖完才开下一轮
     AN: {name: 压舱石, source: anchor}                       # 跟随压舱石调仓（每 4 周），等权 3 只
+    SP: {name: 简单做法, source: simple}                     # 只数按金额定（simple.by_cap），100 万拿 20 只
     A:  {name: A 低波回调, source: A, slots: 5, take_profit: 0.20, max_days: 60}    # A/B/C 用和静水回踩相同的买卖规则做对照
     B:  {name: B 调整转阳, source: B, slots: 5, take_profit: 0.20, max_days: 60}
     C:  {name: C 横盘放量, source: C, slots: 5, take_profit: 0.20, max_days: 60}
@@ -182,7 +194,7 @@ paper:
     min_fee: 5               # 佣金每笔最低 5 元
     main_only: true          # 没有创业板（要日均 10 万）、科创板（要日均 50 万）权限，只买主板
     afford: true             # 一手超过每只的额度就换下一只
-    books: [JS, DL, AN, A, B, C]
+    books: [JS, DL, AN, SP, A, B, C]
     combos: {MX: {JS: 3, DL: 3, AN: 2}, M2: {DL: 3, AN: 2}}    # 组合每份只有 6667 元，只数从 13 减到 8，免得每只太小
 
 # 龙头池（选股池，买点另议）。每天按收盘（盘中按实时价）计算

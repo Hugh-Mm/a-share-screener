@@ -22,9 +22,9 @@ function same(tag, b, y) {
   console.log(`${e.length ? "✗" : "✓"} ${tag}：${y.nav.length} 天，平仓 ${y.n} 笔${e.length ? "  " + e.join("；") : ""}`);
 }
 const day0 = T.days[0].d;
-for (const k of ["JS", "DL", "AN", "A", "B", "C"]) {
-  same(`100 万 ${k}`, Sim.run(T, J.caps.big, day0, { [k]: P.rules[k].slots }, P.rules, big).parts[k], J.books[k]);
-  same(`2 万 ${k}`, Sim.run(T, J.caps.small, day0, { [k]: P.rules[k].slots }, P.rules, small).parts[k], J.books["S." + k]);
+for (const k of ["JS", "DL", "AN", "SP", "A", "B", "C"]) {
+  same(`100 万 ${k}`, Sim.run(T, J.caps.big, day0, { [k]: Sim.slotsOf(P.rules[k], J.caps.big) }, P.rules, big).parts[k], J.books[k]);
+  same(`2 万 ${k}`, Sim.run(T, J.caps.small, day0, { [k]: Sim.slotsOf(P.rules[k], J.caps.small) }, P.rules, small).parts[k], J.books["S." + k]);
 }
 const two = (s) => ({ DL: s.DL, AN: s.AN });
 for (const [ck, cap, slots, o] of [["MX", J.caps.big, P.big_slots, big], ["S.MX", J.caps.small, P.small_slots, small], ["M2", J.caps.big, two(P.big_slots), big], ["S.M2", J.caps.small, two(P.small_slots), small]]) {
@@ -38,7 +38,7 @@ for (const [ck, cap, slots, o] of [["MX", J.caps.big, P.big_slots, big], ["S.MX"
 let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 for (let i = 0; i < 150; i++) {
   const cap = Math.round(3000 * 10 ** (rnd() * 3)), start = T.days[Math.floor(rnd() * T.days.length)].d, o = { ...small, boards: { gem: cap >= 1e5, star: cap >= 5e5 } };
-  const parts = rnd() < 0.5 ? (cap >= P.switch_at ? P.big_slots : P.small_slots) : { A: 5 }, r = Sim.run(T, cap, start, parts, P.rules, o);
+  const z = rnd(), parts = z < 0.4 ? (cap >= P.switch_at ? P.big_slots : P.small_slots) : z < 0.7 ? { SP: Sim.slotsOf(P.rules.SP, cap) } : { A: 5 }, r = Sim.run(T, cap, start, parts, P.rules, o);
   assert.strictEqual(r.start, start);
   Object.entries(r.parts).forEach(([k, b]) => {
     assert(b.cash > -1e-6 && b.pos.length <= parts[k]);

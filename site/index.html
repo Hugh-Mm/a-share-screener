@@ -107,7 +107,7 @@
     <!-- 纸上交易 -->
     <section id="tab-paper" class="tab">
       <h2>模拟账户的成绩</h2>
-      <p class="hint">“今天”页跟的是<b>三策略组合</b>。<b>两策略组合</b>（去掉静水回踩）是候选，2027-06-22 再决定要不要换。每天收盘结算。</p>
+      <p class="hint">“今天”页跟的是<b>三策略组合</b>。<b>两策略组合</b>（去掉静水回踩）是候选；<b>简单做法</b>是对照，不挑买点，只买冷清便宜的股票。三个从同一天开始比，2027-06-22 再决定要不要换。每天收盘结算。</p>
       <div class="seg" id="pp-group" role="tablist" aria-label="起始资金">
         <button role="tab" data-g="mine">自己填金额</button>
         <button role="tab" data-g="big">100 万元账户</button>
@@ -126,7 +126,7 @@
         <details class="watch" id="pp-rec-no" hidden></details>
         <div id="pp-tier-box">
           <h3 id="pp-tier-t"></h3>
-          <p class="hint">2017 年至今的回测，在 3 千到 100 万之间按几档算好再估算。收益都是从很多方案里挑出来的，<b>实际要打折看</b>。这张表还没算退市的股票，年化大约高估 2~4 个点。</p>
+          <p class="hint">每年平均收益和最大回撤，在 3 千到 100 万之间按几档算好再估算，已经算上最低佣金、100 股取整和后来退市的股票。组合的规则是用 2017 年以后的数据挑的，<b>2011–2016 年才是没见过的考题</b>。</p>
           <div class="tbl-wrap"><table id="pp-bt"></table></div>
         </div>
         <h3>按这个金额模拟下来</h3>
@@ -142,7 +142,7 @@
       <div id="pp-combo">
         <h3 id="pp-combo-t"></h3>
         <p class="hint" id="pp-combo-bt"></p>
-        <div class="tbl-wrap"><table id="pp-parts"></table></div>
+        <div class="tbl-wrap" id="pp-parts-box"><table id="pp-parts"></table></div>
       </div>
       <h3>当前持仓</h3>
       <div class="tbl-wrap"><table id="pp-pos"></table></div>
@@ -156,7 +156,7 @@
       <details class="watch"><summary>结算规则和盈亏原因怎么算</summary>
       <p class="hint">每个池子一个模拟账户，起始资金各 <span id="pp-cap"></span> 元，每天收盘结算：收盘决定，<b>第二天开盘成交</b>；开盘涨停买不进、一字跌停卖不出；100 股取整；
         佣金、印花税、滑点都已扣除；收益按复权价计算，分红不会被算成亏损。
-        <b>静水回踩、A、B、C</b> 最多 5 只，满 12 周或涨到目标就卖（静水 +25%，A/B/C +20%），不设止损；<b>压舱石</b>跟随它自己的调仓（每 4 周，3 只）；<b>独立思考</b>只在恐慌日买，持有 10 个交易日，平时空仓。
+        <b>静水回踩、A、B、C</b> 最多 5 只，满 12 周或涨到目标就卖（静水 +25%，A/B/C +20%），不设止损；<b>压舱石</b>跟随它自己的调仓（每 4 周，3 只）；<b>独立思考</b>只在恐慌日买，持有 10 个交易日，平时空仓；<b>简单做法</b>每 4 周按排名换一次，100 万拿 20 只，钱少时只数更少。
         <b>组合</b>的每一份按同样的规则单独下单，每 12 个月把几份资金重新平分一次（只转现金，不为此卖股票）。</p>
       <p class="hint">盈亏原因：把每笔收益拆成"大盘（沪深300）"、"行业相对大盘"、"个股相对行业"三段，写出影响最大的一段；持有期间如有偏负面的业绩预告、单日跌超 5%，也会标出。</p>
       </details>

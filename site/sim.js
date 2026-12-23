@@ -17,7 +17,7 @@
   function newBook(name, cap, day) { return { name, cap0: cap, capital: cap, cash: cap, pos: [], buys: [], sells: [], closed: [], skipped: [], nav: [[day, 1, 0]], fees: 0 }; }
   const val = (p, px, f) => { if (!ok(px) || px <= 0 || !ok(f)) { px = p.last_px; f = p.last_fac; } return (p.shares * px * f) / p.buy_fac; };
 
-  /** o：{min_fee, afford, boards:{gem,star}, commission, stamp_tax, slippage}；rules：{JS:{slots,take_profit,max_days,round}, ...} */
+  /** o：{min_fee, afford, boards:{gem,star}, commission, stamp_tax, slippage}；rules：{JS:{slots,take_profit,max_days,round}, SP:{slots,keep_mult}, ...}；有 keep_mult 的是按排名换的（简单做法） */
   function engine(T, rules, o) {
     const { commission: comm, stamp_tax: stamp, slippage: slip } = o, mf = o.min_fee || 0;
     const equity = (b, x) => b.cash + b.pos.reduce((t, p) => t + val(p, (x.px[p.code] || [])[1], T.fac(p.code, x.d)), 0);
@@ -78,6 +78,10 @@
         const target = [...new Set(list)];
         held.forEach((p, c) => { if (!target.includes(c) && !out.has(c)) b.sells.push({ code: c, reason: `调仓：换手率排名跌出前 ${o.keep_rank} 名`, kind: "调仓" }); });
         cand = target.filter((c) => !held.has(c));
+      } else if (r.keep_mult) {          // 简单做法：跌出前"只数 × 3"名才卖，空位按排名补；名单是空的就不买也不卖
+        const keep = r.slots * r.keep_mult, zone = list.slice(0, keep);
+        if (zone.length) held.forEach((p, c) => { if (!zone.includes(c) && !out.has(c)) b.sells.push({ code: c, reason: `调仓：排名跌出前 ${keep} 名`, kind: "调仓" }); });
+        cand = zone.filter((c) => !held.has(c));
       } else {
         held.forEach((p, c) => {
           if (out.has(c)) return;
@@ -158,5 +162,8 @@
     return out;
   }
 
-  root.Sim = { join, run, sizes, board, val, addMonths };
+  /** 只数按金额定的规则（简单做法）：这个金额拿几只 */
+  const slotsOf = (r, cap) => (r.by_cap ? r.by_cap.filter(([c]) => cap >= c).pop()[1] : r.slots);
+
+  root.Sim = { slotsOf, join, run, sizes, board, val, addMonths };
 })(typeof window === "undefined" ? globalThis : window);
