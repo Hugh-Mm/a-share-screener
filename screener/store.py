@@ -40,9 +40,13 @@ def save_year(df: pd.DataFrame, year: int) -> None:
 
 
 def save_day(df: pd.DataFrame, day: pd.Timestamp) -> Path:
+    """存某一天的日线。同一天再存时，这次没取到的股票保留上次的，不会越存越少。"""
     d = DAILY / f"{day.year}"
     d.mkdir(parents=True, exist_ok=True)
     p = d / f"{day:%Y%m%d}.parquet"
+    if p.exists():
+        old = pd.read_parquet(p)
+        df = pd.concat([old[~old["code"].isin(set(df["code"].astype(str)))], df[[c for c in old.columns if c in df.columns]]], ignore_index=True)
     _clean(df).to_parquet(p, index=False, compression="zstd")
     return p
 

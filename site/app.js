@@ -316,7 +316,7 @@
     const Q = D.paper.plan, no = [!o.boards.gem && "创业板（开通要日均资产 10 万）", !o.boards.star && "科创板（要 50 万）"].filter(Boolean);
     $("#pp-mine-msg").innerHTML = `${no.length ? `这个金额默认不买${no.join("、")}；` : ""}三策略组合最多 ${m.cap >= Q.switch_at ? 13 : 8} 只，两策略组合最多 ${m.cap >= Q.switch_at ? 8 : 5} 只；佣金每笔最低 ${Q.min_fee} 元；一手超过每只的额度就换下一只。` + (m.cap < 10000 ? ' <span class="up">不到 1 万时手续费占比很高，看下面的历史表现。</span>' : "");
     const pick = $("#pp-rec-pick"), was = pick.value;
-    pick.innerHTML = mineBooks.map((b) => `<option value="${b.key}">${esc(b.name)}</option>`).join("");
+    pick.innerHTML = mineBooks.filter((b) => $("#pp-all").checked || b.source === "combo").map((b) => `<option value="${b.key}">${esc(b.name)}</option>`).join("");
     if (mineBooks.some((b) => b.key === was)) pick.value = was;
     pick.onchange = drawRec;
     drawRec();
@@ -332,7 +332,8 @@
       .concat(b.positions.filter((p) => !p.selling).map((p) => ({ ...p, act: "继续拿", o: 2, amt: p.value, say: `${p.buy_date} 买入，${pct(p.ret, 1)}` })));
     const buy = rows.filter((x) => x.act === "买入"), cost = buy.reduce((t, x) => t + x.amt, 0), weak = "ABC".includes(base(b.key)) && !D.market.ok, day = md(b.tape_end);
     const dup = buy.filter((x, i) => buy.findIndex((y) => y.code === x.code) < i);
-    $("#pp-rec-s").innerHTML = `按 ${day}收盘的信号：` + (buy.length ? `要买 <b>${buy.length} 只，约 ${yuan(cost)}</b>，买完剩现金约 ${yuan(b.cash - cost + b.pending_sells.reduce((t, x) => t + ((b.positions.find((y) => y.code === x.code) || {}).value || 0), 0))}。` : weak ? "大盘弱势，这个规则现在不开仓。" : "现在没有要买的。") +
+    $("#pp-rec-t").textContent = `${yuan(b.capital)}按${b.name}做，现在的持仓和单子`;
+    $("#pp-rec-s").innerHTML = `从 ${md(b.start)}收盘开始、每一单都照做的模拟账户。按 ${day}收盘的信号：` + (buy.length ? `下一个交易日要买 <b>${buy.length} 只，约 ${yuan(cost)}</b>，买完剩现金约 ${yuan(b.cash - cost + b.pending_sells.reduce((t, x) => t + ((b.positions.find((y) => y.code === x.code) || {}).value || 0), 0))}。` : weak ? "大盘弱势，这个规则现在不开仓。" : "现在没有要买的。") +
       (dup.length ? ` ${dup.map((x) => esc(x.name)).join("、")}被两个策略同时选中，这里各买一份；“今天”页只会让你买一份。` : "");
     $("#pp-rec")._sort = null;
     table($("#pp-rec"), [{ k: "act", t: "操作", left: true, f: (r) => `<span class="tag ${r.act === "买入" ? "up" : r.act === "卖出" ? "down" : ""}">${r.act}</span>` }, C.name,
@@ -946,6 +947,7 @@
       btn("done", "已卖出，记下来", 1, { side: "sell", code: x.code }) + btn("skip", "没卖掉", 0, { side: "sell", code: x.code, strat: x.strat }), "sell" + x.code));
     const old = unresolved(S, H, X);
     if (old.length) {
+      if (old.length > 1) item("ask", `先说一下 ${md(S.asked.day)}的清单买了没有，再给新清单`, "一只都没买，点右边这个就行；买了的，在下面逐只记下来。", btn("dropall", "都没买，给我新清单", 1), "dropall");
       old.forEach((x) => item("ask", `${md(S.asked.day)}清单里的 ${link(x.code)}，买了吗？`, `${Plan.NAME[x.strat]} · 当时建议 ${x.shares} 股。没记的话，后面会算错还能买几只。`,
         btn("done", "买了，记下来", 1, { side: "buy", code: x.code, old: 1 }) + btn("drop", "没买", 0, { code: x.code }), "buy" + x.code));
     } else {
@@ -955,7 +957,7 @@
     if (t.rebalance) item("ask", "三份资金重新平分", "离上次平分满一年了。只改记账，不用买卖股票。", btn("rebal", "平分", 1), "rebal");
     const tail = [];
     if (fr.text) tail.push(`<p class="${fr.stale ? "warn" : "hint"}">${esc(fr.text)}</p>`);
-    if (old.length) tail.push('<p class="hint">处理完上面的，再给新的买入清单。</p>');
+    if (old.length) tail.push('<p class="hint">答完上面的，这里会换成新的买入清单。</p>');
     else if (t.blocked === "drawdown") tail.push(`<p class="warn">账户从最高点回撤了 ${pct(-t.dd, 1, false)}，按约定先暂停买入。对照“有没有照规则做”和纸上账户，确认是策略本身在亏，还是没照做。${btn("ack", "核对过了，继续买")}</p>`);
     if (!t.blocked && !old.length) {
       const dl = t.A.parts.DL;
@@ -1104,6 +1106,7 @@
       if (b.dataset.side === "buy" && S.asked) S.asked.items = S.asked.items.filter((x) => x.code !== code);       // 说了没买，第二天不再问
       setP(S);
     }, `${nameOf(code)}：${b.dataset.side === "sell" ? "没卖掉，下次收盘后再提醒。" : "没买到，今天不再列出。"}`);
+    else if (a === "dropall") commit(() => { const old = unresolved(S, H, X).map((x) => x.code); S.asked.items = S.asked.items.filter((x) => !old.includes(x.code)); setP(S); }, "上次的清单记为都没买。");
     else if (a === "drop") commit(() => { S.asked.items = S.asked.items.filter((x) => x.code !== code); setP(S); }, `${nameOf(code)}：记为没买。`);
     else if (a === "rebal") commit(() => { Plan.rebalance(S, H, X); setP(S); }, "三份资金已重新平分。");
     else if (a === "ack") commit(() => { S.ack = X.last.day; setP(S); }, "已恢复买入，回撤从今天重新算。");

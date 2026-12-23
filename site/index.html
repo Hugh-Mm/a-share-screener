@@ -118,6 +118,11 @@
           <button type="submit">重新计算</button>
         </form>
         <p class="hint" id="pp-mine-msg" aria-live="polite"></p>
+        <h3 id="pp-rec-t"></h3>
+        <p class="hint" id="pp-rec-s"></p>
+        <div class="tbl-wrap"><table id="pp-rec"></table></div>
+        <div class="filters"><label>换一种规则看：<select id="pp-rec-pick"></select></label><button type="button" class="ghost sm" id="pp-to-hold">用这个金额作为“今天”页的本金</button></div>
+        <details class="watch" id="pp-rec-no" hidden></details>
         <div id="pp-tier-box">
           <h3 id="pp-tier-t"></h3>
           <p class="hint">2017 年至今的回测，在 3 千到 100 万之间按几档算好再估算。收益都是从很多方案里挑出来的，<b>实际要打折看</b>。</p>
@@ -153,12 +158,6 @@
         <b>静水回踩、A、B、C</b> 最多 5 只，满 12 周或涨到目标就卖（静水 +25%，A/B/C +20%），不设止损；<b>压舱石</b>跟随它自己的调仓（每 4 周，3 只）；<b>独立思考</b>只在恐慌日买，持有 10 个交易日，平时空仓。
         <b>组合</b>的每一份按同样的规则单独下单，每 12 个月把几份资金重新平分一次（只转现金，不为此卖股票）。</p>
       <p class="hint">盈亏原因：把每笔收益拆成"大盘（沪深300）"、"行业相对大盘"、"个股相对行业"三段，写出影响最大的一段；持有期间如有偏负面的业绩预告、单日跌超 5%，也会标出。</p>
-      </details>
-      <details class="watch" id="pp-rec-box"><summary>试算：换一种规则会买什么（只供研究，不用照做）</summary>
-        <div class="filters"><label>规则：<select id="pp-rec-pick"></select></label><button type="button" class="ghost sm" id="pp-to-hold">用这个金额作为“今天”页的本金</button></div>
-        <p class="hint" id="pp-rec-s"></p>
-        <div class="tbl-wrap"><table id="pp-rec"></table></div>
-        <details class="watch" id="pp-rec-no" hidden></details>
       </details>
       <details class="watch"><summary>没成交的单子（涨停、停牌等）</summary><div class="tbl-wrap"><table id="pp-skip"></table></div></details>
     </section>

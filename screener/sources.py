@@ -179,11 +179,19 @@ def quotes(codes: list[str], batch: int = 60) -> pd.DataFrame:
             })
         return rows
 
-    chunks = [codes[i:i + batch] for i in range(0, len(codes), batch)]
     rows: list[dict] = []
-    with ThreadPoolExecutor(4) as ex:
-        for res in ex.map(one, chunks):
-            rows.extend(res)
+    left, size = list(dict.fromkeys(codes)), batch
+    for k in range(3):                          # 接口偶尔整批不返回：没拿到的缩小批次再要两次（退市股一直要不到，属正常）
+        with ThreadPoolExecutor(4) as ex:
+            for res in ex.map(one, [left[i:i + size] for i in range(0, len(left), size)]):
+                rows.extend(res)
+        got = {r["code"] for r in rows}
+        left, size = [c for c in left if c not in got], 20
+        if not left:
+            break
+        time.sleep(1 + k)
+    if left:
+        print(f"行情缺 {len(left)} 只：", left[:10], flush=True)
     df = pd.DataFrame(rows)
     if df.empty:
         return df
