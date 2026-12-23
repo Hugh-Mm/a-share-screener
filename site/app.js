@@ -1,4 +1,4 @@
-/* A股选股仪表盘 —— 纯前端，数据来自 data/latest.json 与 data/backtest.json；
+/* 守拙号（A股选股仪表盘）—— 纯前端，数据来自 data/latest.json 与 data/backtest.json；
    个股K线在浏览器里直接从腾讯行情接口（JSONP）读取；持仓只存在 localStorage。 */
 (() => {
   "use strict";

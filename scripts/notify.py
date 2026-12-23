@@ -1,4 +1,4 @@
-"""每日清单的手机提醒：在本仓库的 Issue"每日清单"里 @仓库主人，GitHub 手机应用会弹推送。由 .github/workflows/notify.yml 运行。
+"""每日清单的手机提醒：在本仓库的 Issue"守拙号 · 每日清单"里 @仓库主人，GitHub 手机应用会弹推送。由 .github/workflows/notify.yml 运行。
 
   1) 收盘数据更新后：三策略组合（2 万元纸上账户）第二天要买卖什么。没有要做的事就不发。
   2) 交易日 16:40 还没有当天的收盘数据：提醒数据没更新，先不要照旧清单买。
@@ -23,7 +23,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TITLE, BOT = "每日清单", "github-actions[bot]"
+TITLE, BOT = "守拙号 · 每日清单", "github-actions[bot]"
 SITE = "https://hugh-mm.github.io/a-share-screener/#hold"
 NAMES = {"JS": "静水回踩", "DL": "独立思考", "AN": "压舱石"}
 
