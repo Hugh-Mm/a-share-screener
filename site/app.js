@@ -1210,7 +1210,16 @@
   const btColor = (k) => css(k === "O" ? "--text-primary" : PCOL[k] || "--text-secondary");       // 颜色和成绩页一致
   /** 两段对照：规则没见过的 2011–2016，和拿来挑规则的 2017 至今（回测页、读书页共用） */
   function drawOos() {
-    const O = BM && BM.oos;
+    const O = BM && BM.oos, Z = BM && BM.starts;
+    $("#starts-box").hidden = !Z;
+    if (Z) {
+      const a = Z.then["2010-12-31"], b = Z.then["2016-12-31"], n = Z.now, p0 = (x) => pct(x, 0, false);
+      $("#starts-h").innerHTML = `起点贵不贵会影响结果。按全市场市净率的中位数，2011 年初是 ${num(a.pb)}，比 2010 年以来 ${p0(a.pct)} 的月份都贵；2017 年初是 ${num(b.pb)}（${p0(b.pct)}）；现在是 <b>${num(n.pb)}（${p0(n.pct)}）</b>，算便宜，不过很多公司利润差，市盈率并不低。所以改看<b>每年比“随便买”多几个点</b>，把行情好坏剔掉。`;
+      $("#starts")._sort = null;
+      const ex = (k) => ({ f: (x) => (x.name === "全市场平均" ? "0" : `${x[k] > 0 ? "+" : ""}${num(x[k] * 100, 1)}`), cls: (x) => updn(x[k]) }), r = (k) => ({ f: (x) => pct(x[k], 1), cls: (x) => updn(x[k]) });
+      table($("#starts"), [{ k: "name", t: "做法", left: true, f: (x) => (x.name === "全市场平均" ? "随便买（全市场平均）" : esc(x.name)) }, { k: "ex_old", t: "2011–2016", tip: "每年比随便买多几个点；规则没见过的年份", ...ex("ex_old") }, { k: "ex_now", t: "2017 至今", tip: "每年比随便买多几个点；规则就是用这段挑的", ...ex("ex_now") },
+        { k: "cheap", t: "便宜时买，拿 1 年", tip: "起点时全市场市净率在最低的三分之一，收益的中位数", ...r("cheap") }, { k: "dear", t: "贵时买，拿 1 年", tip: "起点时全市场市净率在最高的三分之一，收益的中位数", ...r("dear") }], Z.rows);
+    }
     $$(".oos-box").forEach((d) => { d.hidden = !O; });
     if (!O) return;
     $$(".oos").forEach((t) => {
