@@ -20,38 +20,29 @@
   </header>
 
   <nav class="tabs" role="tablist" aria-label="板块">
-    <button role="tab" data-group="strat" class="on">选股策略</button>
-    <button role="tab" data-group="paper">纸上交易</button>
-    <button role="tab" data-group="hold">持仓</button>
-    <button role="tab" data-group="market">市场全景</button>
-    <button role="tab" data-group="test">测试</button>
+    <button role="tab" data-group="hold" class="on">今天</button>
+    <button role="tab" data-group="paper">成绩</button>
+    <button role="tab" data-group="study">研究</button>
   </nav>
   </div>
 
   <main>
     <div class="note" id="intraday-note" hidden>盘中数据：今天的K线还没走完，信号到收盘可能变化。</div>
 
-    <!-- 选股策略：三张卡片兼做切换 -->
-    <div class="group on" data-for="strat">
-      <div class="cards" id="st-cards" role="tablist" aria-label="选股策略"></div>
-      <section class="todo" aria-labelledby="todo-title">
-        <h2 id="todo-title">待执行的单子</h2>
-        <p class="hint" id="todo-hint"></p>
-        <div class="ords" id="todo-list"></div>
-      </section>
-    </div>
-    <div class="group" data-for="market">
-      <div class="seg" role="tablist" aria-label="市场全景">
+    <!-- 研究：平时不用看 -->
+    <div class="group" data-for="study">
+      <p class="hint">这里只供研究，不用每天看。<b>买卖只看“今天”那一页。</b></p>
+      <div class="seg" role="tablist" aria-label="研究">
+        <button role="tab" data-tab="js" data-strat>三个策略</button>
         <button role="tab" data-tab="market">大盘与行业</button>
         <button role="tab" data-tab="all">全市场</button>
         <button role="tab" data-tab="turn">扭亏股</button>
-      </div>
-    </div>
-    <div class="group" data-for="test">
-      <div class="seg" role="tablist" aria-label="测试">
         <button role="tab" data-tab="signals">测试区</button>
         <button role="tab" data-tab="bt">回测</button>
       </div>
+    </div>
+    <div class="group" data-for="strat">
+      <div class="cards" id="st-cards" role="tablist" aria-label="三个策略"></div>
     </div>
 
     <!-- 测试区（原规则、A/B/C：只观察） -->
@@ -71,7 +62,7 @@
     </section>
 
     <!-- 静水回踩 -->
-    <section id="tab-js" class="tab on">
+    <section id="tab-js" class="tab">
       <h2>静水回踩：今天的买入信号</h2>
       <p class="hint" id="js-count"></p>
       <div class="tbl-wrap"><table id="js-buy"></table></div>
@@ -114,8 +105,8 @@
 
     <!-- 纸上交易 -->
     <section id="tab-paper" class="tab">
-      <h2>纸上交易</h2>
-      <p class="hint">每天收盘结算。<b>三策略组合</b>把资金平分给三个主策略，<b>两策略组合</b>去掉静水回踩，两个并排比；后面是每个策略单独一个账户，A、B、C 是测试对照（2026-12-23 换了新规则，账户从头开始）。</p>
+      <h2>模拟账户的成绩</h2>
+      <p class="hint">“今天”页跟的是<b>三策略组合</b>。<b>两策略组合</b>（去掉静水回踩）是候选，2027-06-22 再决定要不要换。每天收盘结算。</p>
       <div class="seg" id="pp-group" role="tablist" aria-label="起始资金">
         <button role="tab" data-g="mine">自己填金额</button>
         <button role="tab" data-g="big">100 万元账户</button>
@@ -127,23 +118,15 @@
           <button type="submit">重新计算</button>
         </form>
         <p class="hint" id="pp-mine-msg" aria-live="polite"></p>
-        <div class="duo even">
-        <div>
-        <h3>推荐买什么</h3>
-        <div class="filters"><label>规则：<select id="pp-rec-pick"></select></label><button type="button" class="ghost sm" id="pp-to-hold">用这个金额去持仓页记录</button></div>
-        <p class="hint" id="pp-rec-s"></p>
-        <div class="tbl-wrap"><table id="pp-rec"></table></div>
-        <details class="watch" id="pp-rec-no" hidden></details>
-        </div>
         <div id="pp-tier-box">
           <h3 id="pp-tier-t"></h3>
           <p class="hint">2017 年至今的回测，在 3 千到 100 万之间按几档算好再估算。收益都是从很多方案里挑出来的，<b>实际要打折看</b>。</p>
           <div class="tbl-wrap"><table id="pp-bt"></table></div>
         </div>
-        </div>
         <h3>按这个金额模拟下来</h3>
         <p class="hint">在你的浏览器里按每天收盘的公开记录重新算的，金额不会上传。</p>
       </div>
+      <div class="filters"><label><input type="checkbox" id="pp-all"> 也显示单个策略和测试规则</label></div>
       <div class="tbl-wrap"><table id="pp-sum"></table></div>
       <div class="legend" id="pp-legend"></div>
       <div class="chart" id="pp-chart"></div>
@@ -170,6 +153,12 @@
         <b>静水回踩、A、B、C</b> 最多 5 只，满 12 周或涨到目标就卖（静水 +25%，A/B/C +20%），不设止损；<b>压舱石</b>跟随它自己的调仓（每 4 周，3 只）；<b>独立思考</b>只在恐慌日买，持有 10 个交易日，平时空仓。
         <b>组合</b>的每一份按同样的规则单独下单，每 12 个月把几份资金重新平分一次（只转现金，不为此卖股票）。</p>
       <p class="hint">盈亏原因：把每笔收益拆成"大盘（沪深300）"、"行业相对大盘"、"个股相对行业"三段，写出影响最大的一段；持有期间如有偏负面的业绩预告、单日跌超 5%，也会标出。</p>
+      </details>
+      <details class="watch" id="pp-rec-box"><summary>试算：换一种规则会买什么（只供研究，不用照做）</summary>
+        <div class="filters"><label>规则：<select id="pp-rec-pick"></select></label><button type="button" class="ghost sm" id="pp-to-hold">用这个金额作为“今天”页的本金</button></div>
+        <p class="hint" id="pp-rec-s"></p>
+        <div class="tbl-wrap"><table id="pp-rec"></table></div>
+        <details class="watch" id="pp-rec-no" hidden></details>
       </details>
       <details class="watch"><summary>没成交的单子（涨停、停牌等）</summary><div class="tbl-wrap"><table id="pp-skip"></table></div></details>
     </section>
@@ -249,7 +238,7 @@
     </section>
 
     <!-- 持仓 -->
-    <section id="tab-hold" class="tab">
+    <section id="tab-hold" class="tab on">
       <div id="hold-msg" aria-live="polite"></div>
       <div class="duo">
       <div class="hold-acct">
@@ -257,11 +246,11 @@
       <div id="plan-acct"></div>
       </div>
       <div class="hold-main">
-      <h2>今天要做什么</h2>
+      <h2 id="plan-title">今天要做什么</h2>
       <p class="hint" id="plan-when"></p>
       <div id="plan-todo" aria-live="polite"></div>
       <h2>我的持仓</h2>
-      <p class="hint">按三策略组合买的。卖出只看各策略自己的规则，收盘后才算数，盘中涨跌不用管；不设止损。</p>
+      <p class="hint">卖出只看各策略自己的规则，收盘后才算数，盘中涨跌不用管；不设止损。</p>
       <div id="hold-sell"></div>
       <div class="tbl-wrap"><table id="hold-table"></table></div>
       <div id="hold-other-box" hidden>
@@ -296,8 +285,9 @@
         <textarea id="hold-bk" rows="4" aria-label="备份文字"></textarea>
         <div class="filters"><button type="button" class="ghost" data-a="export">生成备份</button><button type="button" class="ghost" data-a="import">从文字恢复</button><span class="sub" id="hold-bk-msg" aria-live="polite"></span></div>
       </details>
-      <details class="watch"><summary>规则和限制</summary>
+      <details class="watch"><summary>这张清单是怎么来的</summary>
         <ul class="plain">
+          <li>每天收盘后（15:30 以后）看一次就行：有单子，下一个交易日开盘照做；没有，就不动。</li>
           <li>资金平分三份给静水回踩、独立思考、压舱石，互不挪用；满一年重新平分一次。</li>
           <li>账户不到 10 万买 8 只（3 + 3 + 2），10 万以上买 13 只（5 + 5 + 3）。每只的额度 = 那一份资金 ÷ 只数，按 100 股取整，剩下的零头是正常的。</li>
           <li>静水回踩：收盘涨 25% 或拿满 60 个交易日卖。独立思考：拿满 10 个交易日卖，一轮卖完才开下一轮。压舱石：每 4 周调仓时不在名单里才卖。</li>

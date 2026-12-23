@@ -90,8 +90,8 @@ button.sm { padding: 3px 10px; font-size: 13px; }
 /* 板块内的二级切换 */
 .group, .tab { display: none; }
 .group.on, .tab.on { display: block; }
-.seg { display: inline-flex; margin: 8px 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); padding: 3px; gap: 2px; }
-.seg button { background: none; border: 0; border-radius: 6px; padding: 6px 14px; color: var(--text-secondary); }
+.seg { max-width: 100%; overflow-x: auto; display: inline-flex; margin: 8px 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); padding: 3px; gap: 2px; }
+.seg button { flex: none; background: none; border: 0; border-radius: 6px; padding: 6px 14px; color: var(--text-secondary); }
 .seg button:hover { color: var(--text-primary); }
 .seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
 
@@ -115,21 +115,6 @@ button.sm { padding: 3px 10px; font-size: 13px; }
 .sq.JS { background: var(--series-1); }
 .sq.DL { background: var(--series-7); }
 .sq.AN { background: var(--series-2); }
-
-/* 待执行的单子：按策略分组 */
-.todo { margin-bottom: 32px; }
-.ords { display: grid; gap: 12px; }
-.ord-g { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
-.ord-g h3 { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 16px; background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: 15px; }
-.ord-g h3 small { margin-left: auto; font-weight: 400; font-size: 13px; color: var(--text-secondary); }
-.ord { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; width: 100%; padding: 11px 16px;
-  border: 0; border-top: 1px solid var(--grid); border-radius: 0; background: none; color: var(--text-primary); text-align: left; }
-.ord-g h3 + .ord { border-top: 0; }
-.ord:hover { background: var(--accent-bg); }
-.ord:focus-visible { outline-offset: -2px; }
-.ord b { font-size: 16px; font-weight: 700; }
-.ord i { font-style: normal; font-size: 13.5px; color: var(--text-secondary); margin-left: 8px; }
-.ord small { grid-column: 2 / -1; font-size: 13px; color: var(--text-secondary); }
 
 /* 持仓页：今天要做什么 */
 .todo-list { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 8px; }
@@ -251,16 +236,8 @@ footer a { color: var(--accent); }
 
 /* 宽屏两栏 */
 @media (min-width: 1200px) {
-  /* 选股策略：左边信号和名单，右边待执行的单子 */
-  main:has(> .group[data-for="strat"].on) { display: grid; grid-template-columns: minmax(0, 1fr) 420px; column-gap: 32px; align-items: start; }
-  main > .group[data-for="strat"].on { display: contents; }
-  main > #intraday-note { grid-column: 1 / -1; grid-row: 1; }
-  .cards { grid-column: 1 / -1; grid-row: 2; }
-  .todo { grid-column: 2; grid-row: 3; position: sticky; top: 20px; margin: 0; }
-  main:has(> .group[data-for="strat"].on) > .tab.on { grid-column: 1; grid-row: 3; }
-  /* 持仓：左边要做的事和持仓，右边账户和对照；纸上交易：左边推荐，右边历史表现 */
+  /* 持仓：左边要做的事和持仓，右边账户和对照 */
   .duo { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 0 32px; align-items: start; }
-  .duo.even { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
   .duo > * > :first-child { margin-top: 0; }
   .duo:has(.hold-main) { grid-template-rows: auto 1fr; }
   .hold-main { grid-column: 1; grid-row: 1 / span 2; margin-top: 0; }

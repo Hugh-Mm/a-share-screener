@@ -2,7 +2,7 @@
 
 文件：data/portfolio/tape/YYYY-MM.json，一个月一个，只追加。
   {"names": {代码: 名称}, "fac": {代码: [[日期, 复权因子], ...]（只在变化时记）}, "days": [
-     {"d": 日期, "i": 第几个交易日, "idx": 沪深300 收盘, "sig": {"JS": [...], "DL": [...], "AN": [...], "A": [...], "B": [...], "C": [...]},
+     {"d": 日期, "i": 第几个交易日（只用来算隔了几天）, "idx": 沪深300 收盘, "sig": {"JS": [...], "DL": [...], "AN": [...], "A": [...], "B": [...], "C": [...]},
       "px": {代码: [开盘, 收盘] 或 [开盘, 收盘, 标记]}}]}
 标记：1 = 开盘涨停买不进，2 = 一字跌停卖不出，4 = 当天没有成交。
 价格记的是信号里出现过的股票，出现后再跟踪 KEEP 个交易日（最长的持有期是 60 天，留了余量）。
@@ -75,7 +75,10 @@ def append(day: str, lists: dict, anchor_lists: dict, qi: pd.DataFrame, fac: pd.
     codes = set().union(*sig.values(), *(c for r in recent[-KEEP:] for c in r["sig"].values()))
     f = DIR / f"{day[:7]}.json"
     book = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {"names": {}, "fac": {}, "days": []}
-    book["days"].append(entry(day, int((trade_days <= pd.Timestamp(day)).sum()), idx, sig, sorted(codes), qi))
+    # 序号接着上一条往后数。不能直接数 trade_days 有多少天：它只含最近 620 天，每天滚动，数出来天天一样
+    n = trade_days <= pd.Timestamp(day)
+    i = recent[-1]["i"] + int((n & (trade_days > pd.Timestamp(recent[-1]["d"]))).sum()) if recent else int(n.sum())
+    book["days"].append(entry(day, i, idx, sig, sorted(codes), qi))
     for c in sorted(codes):
         v = _num(fac.get(c), 8)
         h = book["fac"].setdefault(c, [])

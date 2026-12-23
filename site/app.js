@@ -157,21 +157,6 @@
         `<span>纸上收益 <b class="${b ? updn(b.ret) : ""}">${b ? pct(b.ret, 2) : "-"}</b></span></span></button>`;
     }).join("");
     $$("#st-cards .card").forEach((c) => { c.onclick = () => switchTab(c.dataset.tab); });
-    const ord = (o, act, name, why) => `<button type="button" class="ord" data-code="${o.code}"><span class="tag ${act === "买入" ? "up" : "down"}">${act}</span>` +
-      `<span><b>${esc(name || o.code)}</b><i>${o.code.slice(2)}</i></span><b>${num((byCode.get(o.code) || {}).price)}</b>${why ? `<small>${esc(why)}</small>` : ""}</button>`;
-    const groups = Object.values(STRAT).map((m) => {
-      const b = bookOf(m.book);
-      if (!b) return "";
-      const sells = b.pending_sells.map((o) => ord(o, "卖出", (b.positions.find((p) => p.code === o.code) || {}).name, o.reason));
-      const buys = b.pending_buys.filter((o) => !o.backup).map((o) => ord(o, "买入", o.name));
-      return sells.length + buys.length ? `<div class="ord-g"><h3><span class="sq ${m.book}"></span>${m.name}${buys.length ? `<small>买入每只约占 1/${b.slots}</small>` : ""}</h3>${sells.join("")}${buys.join("")}</div>` : "";
-    }).join("");
-    const last = D.paper && D.paper.last && D.paper.last.day;
-    $("#todo-hint").innerHTML = (groups ? `${last ? `${md(last)}收盘定的，` : ""}<b>${openDay(last)}执行</b>；开盘涨停买不进就放弃。` : "没有要执行的单子。") +
-      '按 100 万元的纸上账户列出。 <button type="button" class="ghost sm" id="go-hold">按我的本金算</button>';
-    $("#go-hold").onclick = () => switchTab("hold");
-    $("#todo-list").innerHTML = groups;
-    $$("#todo-list .ord").forEach((x) => { x.onclick = () => openStock(x.dataset.code); });
     markTabs();
   }
 
@@ -257,6 +242,7 @@
     const ord = ["MX", "M2", "JS", "DL", "AN"];           // 组合和主策略排前面
     P.books.sort((x, y) => (ord.indexOf(base(x.key)) + 1 || 9) - (ord.indexOf(base(y.key)) + 1 || 9));
     $$("#pp-group button").forEach((b) => { b.onclick = () => paperGroup(b.dataset.g); });
+    $("#pp-all").onchange = () => paperGroup(curGroup);
     paperGroup("mine");
   }
   const base = (k) => k.replace(/^[SU]\./, "");         // S. = 2 万元账户，U. = 自己填金额的账户
@@ -328,7 +314,7 @@
     $("#pp-start").innerHTML = ds.slice().reverse().map((d) => `<option value="${d}"${d === start ? " selected" : ""}>${d}${d === last ? "（最新，等于现在开始）" : d === ds[0] ? "（最早）" : ""}</option>`).join("");
     mineBooks = ["MX", "M2", "JS", "DL", "AN", "A", "B", "C"].map((k) => mineBook(T, k, m.cap, start, o)).filter(Boolean);
     const Q = D.paper.plan, no = [!o.boards.gem && "创业板（开通要日均资产 10 万）", !o.boards.star && "科创板（要 50 万）"].filter(Boolean);
-    $("#pp-mine-msg").innerHTML = `${no.length ? `这个金额默认不买${no.join("、")}；` : ""}三策略组合买 ${m.cap >= Q.switch_at ? 13 : 8} 只，两策略组合买 ${m.cap >= Q.switch_at ? 8 : 5} 只；佣金每笔最低 ${Q.min_fee} 元；一手超过每只的额度就换下一只。` + (m.cap < 10000 ? ' <span class="up">不到 1 万时手续费占比很高，看下面的历史表现。</span>' : "");
+    $("#pp-mine-msg").innerHTML = `${no.length ? `这个金额默认不买${no.join("、")}；` : ""}三策略组合最多 ${m.cap >= Q.switch_at ? 13 : 8} 只，两策略组合最多 ${m.cap >= Q.switch_at ? 8 : 5} 只；佣金每笔最低 ${Q.min_fee} 元；一手超过每只的额度就换下一只。` + (m.cap < 10000 ? ' <span class="up">不到 1 万时手续费占比很高，看下面的历史表现。</span>' : "");
     const pick = $("#pp-rec-pick"), was = pick.value;
     pick.innerHTML = mineBooks.map((b) => `<option value="${b.key}">${esc(b.name)}</option>`).join("");
     if (mineBooks.some((b) => b.key === was)) pick.value = was;
@@ -347,7 +333,7 @@
     const buy = rows.filter((x) => x.act === "买入"), cost = buy.reduce((t, x) => t + x.amt, 0), weak = "ABC".includes(base(b.key)) && !D.market.ok, day = md(b.tape_end);
     const dup = buy.filter((x, i) => buy.findIndex((y) => y.code === x.code) < i);
     $("#pp-rec-s").innerHTML = `按 ${day}收盘的信号：` + (buy.length ? `要买 <b>${buy.length} 只，约 ${yuan(cost)}</b>，买完剩现金约 ${yuan(b.cash - cost + b.pending_sells.reduce((t, x) => t + ((b.positions.find((y) => y.code === x.code) || {}).value || 0), 0))}。` : weak ? "大盘弱势，这个规则现在不开仓。" : "现在没有要买的。") +
-      (dup.length ? ` ${dup.map((x) => esc(x.name)).join("、")}被两个策略同时选中，这里各买一份；“持仓”页只会让你买一份。` : "");
+      (dup.length ? ` ${dup.map((x) => esc(x.name)).join("、")}被两个策略同时选中，这里各买一份；“今天”页只会让你买一份。` : "");
     $("#pp-rec")._sort = null;
     table($("#pp-rec"), [{ k: "act", t: "操作", left: true, f: (r) => `<span class="tag ${r.act === "买入" ? "up" : r.act === "卖出" ? "down" : ""}">${r.act}</span>` }, C.name,
       { k: "shares", t: "股数" }, { k: "amt", t: "金额", f: (r) => money(r.amt) }, C.price, ...(b.source === "combo" ? [{ k: "from", t: "策略", left: true }] : []), C.code, C.ind, { k: "w", t: "占比", f: (r) => pct(r.amt / b.equity, 0, false), sv: (r) => r.amt }, { k: "say", t: "说明", left: true, f: (r) => esc(r.say || "") }], rows, { empty: weak ? "大盘弱势，不开仓" : "没有信号，空仓等待" });
@@ -366,14 +352,15 @@
     $("#pp-bt")._sort = null;
     table($("#pp-bt"), [{ k: "name", t: "规则", left: true }, { k: "a", t: "年化", f: (r) => pct(r.a, 1), cls: (r) => updn(r.a) }, { k: "b", t: "最大回撤", f: (r) => pct(r.b, 0) },
       { k: "f", t: "手续费占资产", tip: "平均每年", f: (r) => pct(r.f, 1, false) }, { k: "h", t: "平均仓位", f: (r) => pct(r.h, 0, false) }, { k: "c", t: "100 万时年化", f: (r) => pct(r.c, 1), cls: (r) => updn(r.c) }],
-    mineBooks.map((m) => { const k = base(m.key); return { name: m.name, a: at(k, 0), b: at(k, 1), f: at(k, 2), h: at(k, 3), c: TI.rules[k][big][0] }; }));
+    mineBooks.filter((m) => $("#pp-all").checked || m.source === "combo").map((m) => { const k = base(m.key); return { name: m.name, a: at(k, 0), b: at(k, 1), f: at(k, 2), h: at(k, 3), c: TI.rules[k][big][0] }; }));
   }
   let TI = null;                  // capital_tiers.json
 
   async function paperGroup(g) {
     const P = D.paper, sm = g === "mine";
     if (sm && !(await drawMinePaper())) { if (!$("#pp-pick").options.length) return paperGroup("big"); return; }
-    const books = sm ? mineBooks : P.books.filter((b) => (b.group || "big") === g);
+    const all = $("#pp-all").checked, books = (sm ? mineBooks : P.books.filter((b) => (b.group || "big") === g)).filter((b) => all || b.source === "combo");
+    curGroup = g;
     $$("#pp-group button").forEach((b) => {
       const on = b.dataset.g === g;
       b.classList.toggle("on", on);
@@ -422,7 +409,7 @@
     $("#pp-pick").onchange = () => paperBook($("#pp-pick").value);
     paperBook(books[0].key);
   }
-  let curBooks = [];
+  let curBooks = [], curGroup = "mine";
   function paperBook(key) {
     const b = curBooks.find((x) => x.key === key);
     if (!b) return;
@@ -940,10 +927,18 @@
     return S.asked.items.filter((b) => !have.has(b.code) && ![...sold].some((k) => k.startsWith(b.code) && k.slice(b.code.length) > S.asked.day));
   }
 
+  /** 还没填本金：提示先填，再给一句模拟账户的情况做参考 */
+  function noCap(daySay) {
+    const b = bookOf("S.MX"), n = b ? [[b.pending_sells, "卖"], [b.pending_buys.filter((o) => !o.backup), "买"]].filter(([l]) => l.length).map(([l, w]) => `${w} ${l.length} 只`).join("、") : "";
+    return '<p class="none"><b>先填本金，这里就会列出你该买哪些、各多少股。</b></p>' + (b ? `<p class="hint">参考：${md(b.start)}开始的 2 万元模拟账户，${daySay}${n || "不用操作"}。你现在才开始的话，清单会不一样。</p>` : "");
+  }
+
   function drawTodo(S, H, X, t, fr) {
     const el = $("#plan-todo"), day = X.last.day, when = fr.today ? "今天开盘" : "下一个交易日开盘";
+    const daySay = fr.today ? "今天" : "下一个交易日";
+    $("#plan-title").textContent = `${daySay}要做什么`;
     $("#plan-when").textContent = `按 ${md(day)}收盘的数据 · ${when}执行`;
-    if (!S) { el.innerHTML = '<p class="hint">先在上面填本金。</p>'; return; }
+    if (!S) { el.innerHTML = noCap(daySay) + (fr.text ? `<p class="${fr.stale ? "warn" : "hint"}">${esc(fr.text)}</p>` : ""); return; }
     const L = [], btn = (a, txt, main, d = {}) => `<button type="button" class="${main ? "" : "ghost"}" data-a="${a}" ${Object.entries(d).map(([k, v]) => `data-${k}="${esc(v)}"`).join(" ")}>${txt}</button>`;
     const item = (cls, title, sub, bts, key) => L.push(`<li class="${cls}"><div class="ti"><b>${title}</b><small>${sub}</small></div><div class="bts">${bts}</div>${hForm && hForm.key === key ? formHtml(hForm) : ""}</li>`);
     const link = (c) => `<span data-open="${c}" class="lnk">${esc(nameOf(c))}</span> <span class="sub">${c.slice(2)}</span>`;
@@ -970,7 +965,7 @@
     }
     if (fr.today && t.buys.length && !old.length) tail.push('<p class="hint">规则是按开盘价买。没赶上就点“没买到”，不要追；压舱石的第二天还会列出来。</p>');
     t.heavy.forEach((h) => tail.push(`<p class="warn">${esc(h.name)}占总资金 ${pct(h.w, 0, false)}，偏集中。只是提醒，不用为此卖出。</p>`));
-    const none = `<p class="none"><b>今天不用操作。</b>${H.some((p) => p.strat) ? "现有持仓按计划拿着。" : ""}</p><blockquote class="quote">让我赚到大钱的，从来不是我的想法，而是我坐得住。<cite>《股票大作手回忆录》</cite></blockquote>`;
+    const none = `<p class="none"><b>${daySay}不用操作。</b>${H.some((p) => p.strat) ? "现有持仓按计划拿着。" : ""}</p><blockquote class="quote">让我赚到大钱的，从来不是我的想法，而是我坐得住。<cite>《股票大作手回忆录》</cite></blockquote>`;
     el.innerHTML = (L.length ? `<ol class="todo-list">${L.join("")}</ol>` : t.blocked ? "" : none) + tail.join("");
     // 记住给过的买单，下次核对有没有漏记
     if (!old.length && !t.blocked) {
@@ -1058,7 +1053,7 @@
     if (k === "cap" && !hForm) hForm = { side: "cap" };
     if (hForm) hForm[k] = e.target.value;
   });
-  // ---- 纸上交易页：自己填金额
+  // ---- 成绩页：自己填金额
   $("#pp-form").onsubmit = (e) => {
     e.preventDefault();
     const v = parseCap($("#pp-cap-in").value);
@@ -1071,7 +1066,7 @@
     const cap = mineSet().cap, S = getP(), X = planData();
     if (!X) return;
     if (S && S.cap === cap) { switchTab("hold"); return; }
-    if (S && !confirm(`持仓页现在的本金是 ${yuan(S.cap)}，改成 ${yuan(cap)} 吗？已经记下的持仓不会丢。`)) return;
+    if (S && !confirm(`“今天”页现在的本金是 ${yuan(S.cap)}，改成 ${yuan(cap)} 吗？已经记下的持仓不会丢。`)) return;
     commit(() => { if (S) { Plan.setCap(S, cap); setP(S); } else setP(Plan.newState(cap, X.last.day)); }, `本金设为 ${yuan(cap)}。`);
     switchTab("hold");
   };
@@ -1189,7 +1184,7 @@
   // ---------------------------------------------------------------- 回测
   let btDone = false;
   function btOf(k) { return ((BT && BT.strategies) || []).concat((BM && BM.strategies) || []).find((x) => x.key === k) || null; }
-  const btColor = (k) => css(k === "O" ? "--text-primary" : PCOL[k] || "--text-secondary");       // 颜色和纸上交易页一致
+  const btColor = (k) => css(k === "O" ? "--text-primary" : PCOL[k] || "--text-secondary");       // 颜色和成绩页一致
   function renderBT() {
     if (btDone) return;
     btDone = true;
@@ -1271,20 +1266,21 @@
   }
 
   // ---------------------------------------------------------------- 板块与子页
-  const GROUPS = { strat: ["js", "duli", "anchor"], paper: ["paper"], hold: ["hold"], market: ["market", "all", "turn"], test: ["signals", "bt"] };
+  const STRATS = ["js", "duli", "anchor"];           // 三个策略的子页，共用上面的三张卡片
+  const GROUPS = { hold: ["hold"], paper: ["paper"], study: [...STRATS, "market", "all", "turn", "signals", "bt"] };
   const groupOf = (t) => Object.keys(GROUPS).find((g) => GROUPS[g].includes(t));
   const lastOf = {};                // 每个板块上次看的子页
-  let cur = "js";
+  let cur = "hold";
   function markTabs() {
     const g = groupOf(cur);
     const set = (b, on) => { b.classList.toggle("on", on); b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; };
     $$(".tabs button").forEach((b) => set(b, b.dataset.group === g));
-    $$(".group").forEach((d) => d.classList.toggle("on", d.dataset.for === g));
-    $$(".group [data-tab]").forEach((b) => set(b, b.dataset.tab === cur));
+    $$(".group").forEach((d) => d.classList.toggle("on", d.dataset.for === g || d.dataset.for === "strat" && STRATS.includes(cur)));
+    $$(".group [data-tab]").forEach((b) => set(b, b.dataset.tab === cur || "strat" in b.dataset && STRATS.includes(cur)));
     $$(".tab").forEach((t) => t.classList.toggle("on", t.id === "tab-" + cur));
   }
   function switchTab(name) {
-    if (!groupOf(name)) name = "js";
+    if (!groupOf(name)) name = "hold";
     cur = name;
     lastOf[groupOf(name)] = name;
     markTabs();
