@@ -957,7 +957,7 @@
     }
     if (fr.today && t.buys.length && !old.length) tail.push('<p class="hint">规则是按开盘价买。没赶上就点“没买到”，不要追；压舱石的第二天还会列出来。</p>');
     t.heavy.forEach((h) => tail.push(`<p class="warn">${esc(h.name)}占总资金 ${pct(h.w, 0, false)}，偏集中。只是提醒，不用为此卖出。</p>`));
-    const none = `<p class="none"><b>今天不用操作。</b>${H.some((p) => p.strat) ? "现有持仓按计划拿着。" : ""}</p>`;
+    const none = `<p class="none"><b>今天不用操作。</b>${H.some((p) => p.strat) ? "现有持仓按计划拿着。" : ""}</p><blockquote class="quote">让我赚到大钱的，从来不是我的想法，而是我坐得住。<cite>《股票大作手回忆录》</cite></blockquote>`;
     el.innerHTML = (L.length ? `<ol class="todo-list">${L.join("")}</ol>` : t.blocked ? "" : none) + tail.join("");
     // 记住给过的买单，下次核对有没有漏记
     if (!old.length && !t.blocked) {

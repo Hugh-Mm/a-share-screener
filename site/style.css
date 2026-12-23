@@ -150,6 +150,8 @@ button.sm { padding: 3px 10px; font-size: 13px; }
 .hform p { flex: 1 1 100%; margin: 0; }
 p.warn, .todo-list + .warn { white-space: normal; padding: 8px 12px; border-radius: 8px; margin: 0 0 8px; max-width: 100ch; }
 .none { font-size: 20px; margin: 4px 0 10px; }
+.quote { margin: 8px 0 14px; padding-left: 14px; border-left: 3px solid var(--border); font-size: 15px; max-width: 60ch; }
+.quote cite { display: block; font-style: normal; font-size: 13px; color: var(--text-secondary); }
 ul.plain { margin: 4px 0 8px; padding-left: 18px; font-size: 14px; color: var(--text-secondary); max-width: 100ch; }
 #hold-bk { width: 100%; font: 12px/1.4 ui-monospace, monospace; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
 
