@@ -26,7 +26,8 @@ for (const k of ["JS", "DL", "AN", "A", "B", "C"]) {
   same(`100 万 ${k}`, Sim.run(T, J.caps.big, day0, { [k]: P.rules[k].slots }, P.rules, big).parts[k], J.books[k]);
   same(`2 万 ${k}`, Sim.run(T, J.caps.small, day0, { [k]: P.rules[k].slots }, P.rules, small).parts[k], J.books["S." + k]);
 }
-for (const [ck, cap, slots, o] of [["MX", J.caps.big, P.big_slots, big], ["S.MX", J.caps.small, P.small_slots, small]]) {
+const two = (s) => ({ DL: s.DL, AN: s.AN });
+for (const [ck, cap, slots, o] of [["MX", J.caps.big, P.big_slots, big], ["S.MX", J.caps.small, P.small_slots, small], ["M2", J.caps.big, two(P.big_slots), big], ["S.M2", J.caps.small, two(P.small_slots), small]]) {
   const r = Sim.run(T, cap, day0, slots, P.rules, o), y = J.combos[ck];
   Object.keys(slots).forEach((k) => same(`组合 ${ck} 的 ${k}`, r.parts[k], J.books[`${ck}.${k}`]));
   const gap = Math.max(...y.nav.map((v, i) => Math.abs(v[1] - r.nav[i][1])));

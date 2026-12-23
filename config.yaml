@@ -168,6 +168,7 @@ paper:
     C:  {name: C 横盘放量, source: C, slots: 5, take_profit: 0.20, max_days: 60}
   combos:                    # 组合账户：资金按份数平分，每份各自按对应账户的规则真实下单（2026-12-23 加，回测见 reports/review_20261223.md）
     MX: {name: 三策略组合, parts: [JS, DL, AN], rebalance_months: 12}    # 每 12 个月把三份资金重新拉平一次
+    M2: {name: 两策略组合, parts: [DL, AN], rebalance_months: 12}        # 去掉静水回踩，和上面的并排比，2027-06-22 冻结期结束时决定用哪个
   plan:                      # 网页"持仓"页：按你的本金算每天该买卖什么（site/plan.js）。规则和上面的三策略组合一致
     small_slots: {JS: 3, DL: 3, AN: 2}     # 账户不到 switch_at 时买 8 只，到了以后买 13 只
     big_slots: {JS: 5, DL: 5, AN: 3}
@@ -182,7 +183,7 @@ paper:
     main_only: true          # 没有创业板（要日均 10 万）、科创板（要日均 50 万）权限，只买主板
     afford: true             # 一手超过每只的额度就换下一只
     books: [JS, DL, AN, A, B, C]
-    combos: {MX: {JS: 3, DL: 3, AN: 2}}    # 组合每份只有 6667 元，只数从 13 减到 8，免得每只太小
+    combos: {MX: {JS: 3, DL: 3, AN: 2}, M2: {DL: 3, AN: 2}}    # 组合每份只有 6667 元，只数从 13 减到 8，免得每只太小
 
 # 龙头池（选股池，买点另议）。每天按收盘（盘中按实时价）计算
 leaders:

@@ -5,6 +5,7 @@
   独立思考  跌停 ≥ 50 家或 5 日累计跌 ≥ 5% 时，第二天开盘买打分前 5 名，拿 10 个交易日
   压舱石    120 日换手最低的 3 只，跌出前 9 名才换，每 4 周调仓
   三策略组合 资金平分成 3 份，每年重新平分一次；压舱石轮流用 4 个起始周，跑 200 次取中位
+  两策略组合 去掉静水回踩，只有独立思考和压舱石两份，其他一样
 成本都按佣金 0.025%×2、印花税 0.05%、滑点 0.1%×2。股票池不含已退市股，结果偏乐观。
 "换一换条件"只看结果稳不稳，不用来改规则（规则冻结到 2027-06-22）。
 
@@ -181,15 +182,17 @@ def part2(d):
 
 
 def combo(d, js, dl, an):
-    """资金平分三份，每年第一个交易日重新平分，调仓按 0.15% 单边算成本。"""
+    """资金平分（三份；js=None 时只有独立思考和压舱石两份），每年第一个交易日重新平分，调仓按 0.15% 单边算成本。"""
     R = lambda c: np.r_[0, np.asarray(c, float)[1:] / np.asarray(c, float)[:-1] - 1]  # noqa: E731
     new, rd, out = np.r_[False, d.year[1:] != d.year[:-1]], R(dl), []
-    for i, a in enumerate(js):
-        M, v, o = np.array([R(a), rd, R(an[i % 4])]).T, np.ones(3) / 3, np.empty(len(d))
+    for i, a in enumerate(js or [None] * len(an)):
+        M, o = np.array(([] if a is None else [R(a)]) + [rd, R(an[i % 4])]).T, np.empty(len(d))
+        k = M.shape[1]
+        v = np.ones(k) / k
         for t in range(len(d)):
             if new[t]:
                 T = v.sum()
-                v = np.ones(3) * (T - np.abs(v - T / 3).sum() * .0015) / 3
+                v = np.ones(k) * (T - np.abs(v - T / k).sum() * .0015) / k
             v = v * (1 + M[t])
             o[t] = v.sum()
         out.append(o)
@@ -205,7 +208,8 @@ def main():
     dl, dc = part2(d)
     print(f"独立思考 {time.time() - t0:.0f}s", flush=True)
     mx = block("MX", "三策略组合", summ(combo(d, jc, dc, ac), d, n_year=None, buys_year=bt.r4(sum(x["summary"]["buys_year"] for x in (js, dl, an)), 1)), d)
-    out = {"period": [str(d[0].date()), str(d[-1].date())], "runs": RUNS, "equity_dates": [x.strftime("%Y-%m-%d") for x in d], "strategies": [mx, js, dl, an]}
+    m2 = block("M2", "两策略组合", summ(combo(d, None, dc, ac), d, n_year=None, buys_year=bt.r4(sum(x["summary"]["buys_year"] for x in (dl, an)), 1)), d)
+    out = {"period": [str(d[0].date()), str(d[-1].date())], "runs": RUNS, "equity_dates": [x.strftime("%Y-%m-%d") for x in d], "strategies": [mx, m2, js, dl, an]}
     f = ROOT / "reports" / "backtest_main.json"
     f.write_text(json.dumps(out, ensure_ascii=False, default=float, separators=(",", ":")), encoding="utf-8")
     pc = bt.pc
@@ -213,7 +217,7 @@ def main():
     line = lambda n, x: f"| {n} | {pc(x['cagr'])} | {pc(x['train'])} | {pc(x['valid'])} | {pc(x['mdd'], 0)} | {x['sharpe']:.2f} |"  # noqa: E731
     L = [f"# 三个主策略和组合的回测 {out['period'][0]} ~ {out['period'][1]}", "", "规则是从几百到一千多种方案里挑出来的第一名，**实际要打折看**。做法见 `scripts/backtest_main.py`。", ""] + head
     L += [line(x["name"], x["summary"]) for x in out["strategies"]]
-    L += ["", "## 逐年", "", "| 年份 | " + " | ".join(x["name"] for x in out["strategies"]) + " |", "| --- |" + " --- |" * 4]
+    L += ["", "## 逐年", "", "| 年份 | " + " | ".join(x["name"] for x in out["strategies"]) + " |", "| --- |" + " --- |" * 5]
     L += [f"| {y} | " + " | ".join(pc(x["yearly"][y]) for x in out["strategies"]) + " |" for y in mx["yearly"]]
     for x in (js, dl, an):
         t = x["trade_stats"]

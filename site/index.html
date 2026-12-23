@@ -115,7 +115,7 @@
     <!-- 纸上交易 -->
     <section id="tab-paper" class="tab">
       <h2>纸上交易</h2>
-      <p class="hint">每天收盘结算。<b>三策略组合</b>把资金平分给三个主策略；后面是每个策略单独一个账户，A、B、C 是测试对照（2026-12-23 换了新规则，账户从头开始）。</p>
+      <p class="hint">每天收盘结算。<b>三策略组合</b>把资金平分给三个主策略，<b>两策略组合</b>去掉静水回踩，两个并排比；后面是每个策略单独一个账户，A、B、C 是测试对照（2026-12-23 换了新规则，账户从头开始）。</p>
       <div class="seg" id="pp-group" role="tablist" aria-label="起始资金">
         <button role="tab" data-g="mine">自己填金额</button>
         <button role="tab" data-g="big">100 万元账户</button>
@@ -151,9 +151,8 @@
       <p class="hint" id="pp-rule"></p>
       <div class="tiles" id="pp-tiles"></div>
       <div id="pp-combo">
-        <h3>三份资金</h3>
-        <p class="hint" id="pp-combo-bt">回测（2017 年至今）：年化 +20.6%，最大回撤 −15%；假设每个策略以后只能赚到一半，约 +11%，回撤约 −23%。<b>请按打折后的数字看。</b>详见
-          <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/review_20261223.md">复盘报告</a>。</p>
+        <h3 id="pp-combo-t"></h3>
+        <p class="hint" id="pp-combo-bt"></p>
         <div class="tbl-wrap"><table id="pp-parts"></table></div>
       </div>
       <h3>当前持仓</h3>
@@ -169,7 +168,7 @@
       <p class="hint">每个池子一个模拟账户，起始资金各 <span id="pp-cap"></span> 元，每天收盘结算：收盘决定，<b>第二天开盘成交</b>；开盘涨停买不进、一字跌停卖不出；100 股取整；
         佣金、印花税、滑点都已扣除；收益按复权价计算，分红不会被算成亏损。
         <b>静水回踩、A、B、C</b> 最多 5 只，满 12 周或涨到目标就卖（静水 +25%，A/B/C +20%），不设止损；<b>压舱石</b>跟随它自己的调仓（每 4 周，3 只）；<b>独立思考</b>只在恐慌日买，持有 10 个交易日，平时空仓。
-        <b>三策略组合</b>的每一份按同样的规则单独下单，每 12 个月把三份资金重新平分一次（只转现金，不为此卖股票）。</p>
+        <b>组合</b>的每一份按同样的规则单独下单，每 12 个月把几份资金重新平分一次（只转现金，不为此卖股票）。</p>
       <p class="hint">盈亏原因：把每笔收益拆成"大盘（沪深300）"、"行业相对大盘"、"个股相对行业"三段，写出影响最大的一段；持有期间如有偏负面的业绩预告、单日跌超 5%，也会标出。</p>
       </details>
       <details class="watch"><summary>没成交的单子（涨停、停牌等）</summary><div class="tbl-wrap"><table id="pp-skip"></table></div></details>
