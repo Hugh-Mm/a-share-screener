@@ -19,11 +19,13 @@ snap = {
     "sh600003": {D1: (30.0, 30.0, 100.), D2: (31.01, 30.0, 100.)},          # 今天除权：今天行情的昨收是 28.0，和 31.01 差太多，要问同花顺
     "sh600004": {},                                                          # 停牌
     "sh600005": {D1: (5.0, 5.0, 100.), D2: (5.5, 5.0, 100.)},               # 今天除权，同花顺也取不到：不补
+    "sh600006": {D1: (10.0, 10.0, 100.), D2: (10.0, 10.0, 100.)},           # 今天分红 1%，同花顺取不到：也不能补（以前会把这 1% 丢掉）
 }
-yclose = pd.Series({"sh600001": 10.50, "sh600002": 19.60, "sh600003": 28.0, "sh600004": 8.0, "sh600005": 4.0})
-raw0 = {"sh600001": 10.0, "sh600002": 20.0, "sh600003": 30.0, "sh600004": 8.0, "sh600005": 5.0}
+yclose = pd.Series({"sh600001": 10.50, "sh600002": 19.60, "sh600003": 28.0, "sh600004": 8.0, "sh600005": 4.0, "sh600006": 9.9})
+raw0 = {"sh600001": 10.0, "sh600002": 20.0, "sh600003": 30.0, "sh600004": 8.0, "sh600005": 5.0, "sh600006": 10.0}
 repair.snapshot = lambda c, n: pd.DataFrame.from_dict(snap[c], orient="index", columns=["px", "ref", "vol"]).pipe(lambda x: x.set_axis(pd.DatetimeIndex(x.index)))
 kline = pd.DataFrame({"open": [29.9, 30.1], "high": [30.2, 31.3], "low": [29.8, 30.0], "close": [30.0, 31.0], "volume": [111., 222.]}, index=[D1, D2])
+repair.WAIT = 0
 repair.exact = lambda c: kline if c == "sh600003" else None
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -32,7 +34,7 @@ with tempfile.TemporaryDirectory() as tmp:
     store.write_meta("factors", fac0)
     fac, bad = repair.fill([D1, D2], D3, yclose)
     f = fac.set_index("code")
-    assert bad == ["sh600005"], bad
+    assert bad == ["sh600005", "sh600006"], bad
     a, b = (pd.read_parquet(store.DAILY / "2026" / f"202612{x}.parquet").set_index("code") for x in (22, 23))
     assert set(a.index) == set(b.index) == {"sh600001", "sh600002", "sh600003"}
     ok = lambda x, y: abs(x / y - 1) < 1e-9  # noqa: E731

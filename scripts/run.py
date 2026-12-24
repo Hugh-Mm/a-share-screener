@@ -187,7 +187,7 @@ def main() -> int:
             missing = [d for d in recent["date"] if d > lasts.max()]
             yclose = q_today.set_index("code")["prev_close"]
             if missing and not args.no_save:
-                print("有交易日没存上日线，现在补（约 10 分钟）：", [f"{d:%Y-%m-%d}" for d in missing], flush=True)
+                print("有交易日没存上日线，现在补（约 15 分钟）：", [f"{d:%Y-%m-%d}" for d in missing], flush=True)
                 keep_real = {x["code"] for b in paper.load()["books"].values() for k in ("positions", "pending_buys", "pending_sells") for x in b[k]} | set(simple.load()["list"])
                 factors, unsure = repair.fill(missing, today, yclose, full=keep_real)
                 store.write_meta("index", idx_hist)
