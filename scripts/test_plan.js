@@ -47,6 +47,13 @@ const tests = {
     assert.strictEqual(P.todo(S, [pos("sh600003", "JS", 10, 200, 12)], D).sells.length, 0);
     assert.strictEqual(P.todo(S, [pos("sh600001", "JS", 5, 200, 71)], D).sells.length, 0);
   },
+  "停牌：持仓按停牌前的价格算，不按成本；到期了提示复牌后再卖；名单里停牌的不买"() {
+    const h = { halt: true }, D = mk({ px: { sh600001: row(8, "钢铁", h), sh601857: row(12.57, "石油石化", h) }, day: dates[70] }), S = P.newState(20000, dates[0]);
+    const t = P.todo(S, [pos("sh600001", "JS", 10, 200, 11)], D);
+    assert(Math.abs(t.A.parts.JS.un - (-400 - 5)) < 1e-9);
+    assert(t.sells.length === 1 && /复牌后再卖/.test(t.sells[0].why));
+    assert(!t.buys.some((b) => b.code === "sh601857") && t.notes.some((x) => x.code === "sh601857" && /停牌/.test(x.why)));
+  },
   "分红除权后按复权算涨幅"() {
     const D = mk({ px: { sh600001: row(12, "", { fac: 1.05 }) }, day: dates[70] }), S = P.newState(20000, dates[0]), p = pos("sh600001", "JS", 10, 200, 60);
     assert(Math.abs(P.value(p, D).ret - 0.26) < 1e-9);

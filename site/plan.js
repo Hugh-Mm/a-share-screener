@@ -104,7 +104,7 @@
       if (!e.sell || p.buy_date > day) return;
       if (skipped("sell", p.code)) { later.push(p.code); return; }
       selling.add(p.code);
-      sells.push({ side: "sell", code: p.code, strat: p.strat, shares: p.shares, px: p.px, why: e.why, ret: p.ret, amt: (p.px || p.cost) * p.shares });
+      sells.push({ side: "sell", code: p.code, strat: p.strat, shares: p.shares, px: p.px, why: e.why + ((D.get(p.code) || {}).halt ? "；现在停牌，复牌后再卖" : ""), ret: p.ret, amt: (p.px || p.cost) * p.shares });
     });
     const dd = drawdown(S), paused = dd <= -P.pause_drawdown, blocked = opts.stale ? "stale" : paused ? "drawdown" : null;
     const have = new Set(H.map((p) => p.code)), reserve = {};
@@ -125,6 +125,7 @@
         if (skipped("buy", c)) continue;
         const r = D.get(c), px = closePx(r, D), b = board(c);
         if (!ok(px) || px <= 0) { notes.push({ code: c, strat: k, why: "没有价格" }); continue; }
+        if (r.halt) { notes.push({ code: c, strat: k, why: "停牌，买不了" }); continue; }
         if ((b === "创业板" && !S.gem) || (b === "科创板" && !S.star)) { notes.push({ code: c, strat: k, why: `没有${b}权限` }); continue; }
         const per = Math.min(a.per, cash), room = per - Math.max(P.min_fee, per * P.commission), sh = Math.floor(room / (px * (1 + P.slippage)) / 100) * 100;
         if (sh < lot(c)) { notes.push({ code: c, strat: k, why: `一手要 ${Math.round(px * lot(c))} 元，超过每只的额度 ${Math.max(0, Math.round(per))} 元` }); continue; }

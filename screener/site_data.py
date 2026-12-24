@@ -106,6 +106,13 @@ def write(*, now, mode, w, res, qi, fac_now, ind_map, names, mkt_series, mchg, f
             stag("A", c), stag("B", c), stag("C", c), _r(f, 5),
         ])
 
+    # 今天停牌的：不在上面的表里，但持有的人要看到价格（停牌前的），否则会按成本价算市值
+    have, halt = set(codes), []
+    if len(codes) > 1000:                                   # 开盘前全市场都没有成交，那不是停牌
+        x = qi[(qi["volume"] <= 0) & (qi["prev_close"] > 0)]
+        halt = [{"code": c, "name": names.get(c, ""), "industry": ind_map.get(c, ""), "price": _r(pc), "prev_close": _r(pc), "chg": 0, "fac": _r(fac_now[c], 5), "halt": True}
+                for c, pc in x["prev_close"].items() if c not in have and c in fac_now.index]
+
     # 行业强度：各行业 20 日涨幅中位数
     df = pd.DataFrame(rows, columns=COLS)
     ind = (df[df["industry"] != ""].groupby("industry")["ret20"].agg(["median", "count"])
@@ -144,7 +151,7 @@ def write(*, now, mode, w, res, qi, fac_now, ind_map, names, mkt_series, mchg, f
                                                        "weekly_rsi_overbought": cfg["exit"]["weekly_rsi_overbought"],
                                                        "time_stop_days": cfg["exit"]["time_stop_days"],
                                                        "time_stop_atr": cfg["exit"]["time_stop_atr"]},
-        "cols": COLS, "rows": rows, "turns": turns, "anchor": anchor, "jingshui": jingshui, "duli": duli, "paper": paper, "tape": tape.months(),
+        "cols": COLS, "rows": rows, "halt": halt, "turns": turns, "anchor": anchor, "jingshui": jingshui, "duli": duli, "paper": paper, "tape": tape.months(),
         "abc": {k: {**{x: v[x] for x in ("market_ok", "n_form", "n_cand")}, "rows": [
             {"code": r["code"], "rank": r["rank"], "vol": _r(r["vol"], 5), "turnover": _r(r["turnover"], 5), "pb": _r(r["pb"], 2),
              "float_mv": _r(r["float_mv"] / 1e8, 1)} for r in v["rows"]]} for k, v in (abc or {}).items()},

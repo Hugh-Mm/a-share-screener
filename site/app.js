@@ -108,7 +108,7 @@
     }
     [BT, BM] = await Promise.all(["backtest", "backtest_main"].map((f) => fetch(`data/${f}.json`, { cache: "no-cache" }).then((x) => (x.ok ? x.json() : null)).catch(() => null)));
     S = D.rows.map((r) => Object.fromEntries(D.cols.map((c, i) => [c, r[i]])));
-    S.forEach((s) => byCode.set(s.code, s));
+    (D.halt || []).concat(S).forEach((s) => byCode.set(s.code, s));       // 停牌的也要能查到名字和停牌前的价格
     renderHeader();
     renderSignals();
     initAll();
@@ -925,6 +925,7 @@
   /** 数据新不新：和沪深300 日线比。返回 {stale, text, today}，today = 今天是交易日且清单就是给今天开盘用的 */
   function freshness(day) {
     const now = bj(), today = now.slice(0, 10), t = now.slice(11, 16);
+    if (D.mode === "close" && D.date > day) return { stale: true, text: `${md(D.date)}收盘的信号还没算完整，清单还是 ${md(day)}的。先不要买，等下一次更新后再看。` };
     if (!idxDays || !idxDays.length) {
       const old = (Date.parse(today) - Date.parse(day)) / 864e5;
       return old > 4 ? { stale: true, text: `清单还是 ${md(day)}收盘的，已经 ${old} 天没更新，先不要买。` } : { stale: false, text: idxDays ? "没能核对行情日期，下单前请确认清单日期对不对。" : "", today: D.date === today && D.date > day && t < "15:00" };
