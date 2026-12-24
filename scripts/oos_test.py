@@ -208,6 +208,8 @@ def prep(kind):
     dead = set(dead_codes())
     tail = [(j, i) for j, i in enumerate(last) if 0 <= i < n - 1 and codes[j] in dead]
     S = pd.read_pickle(sf.CACHE)
+    # 独立思考要排除的是静水回踩真正用的因子池（和实盘 duli.scan 一样）。short_factors 自己算的那份股票范围不同，只有 77% 重合（2026-12-24 对照实盘查出）
+    S["js"] = K["univ"] & (K["rp"] <= .10)
     for D_, ks in ((K["D"], "OHC"), (S, "OHLCT")):                   # 读出来的数组可能只读，先复制
         for k in ks:
             D_[k] = np.array(D_[k])

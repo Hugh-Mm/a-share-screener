@@ -134,21 +134,21 @@ def build(dates: pd.DatetimeIndex, codes, close_qfq: pd.DataFrame | None, cfg: d
     out["unlock_bad"] = empty_b.copy()
     if not ul.empty and not sh.empty:
         fs = sh.set_index("code")["float_shares"]
-        ul = ul[ul["code"].isin(set(codes))].copy()
-        ul["ratio"] = ul["shares"] / ul["code"].map(fs)
-        ul = ul.dropna(subset=["ratio"])
+        ul = ul[ul["code"].isin(set(codes))]
         horizon = pd.Timedelta(days=fc["unlock_days"])
         pos = {c: i for i, c in enumerate(codes)}
         arr = np.zeros((len(dates), len(codes)))
         dv = dates.values
+        # 占流通股本的比例。实盘用现在的股本；回测要用当时的，否则后来股本变大的公司，历史上的比例会被算小
+        fs_then = np.broadcast_to(fs.reindex(codes).values, arr.shape) if live else store.hist_wide("fshares", dates, codes).fillna(fs.reindex(codes)).values
         for r in ul.itertuples(index=False):
             # 从 max(公告日, 解禁日-horizon) 到解禁日前一天，这笔解禁算"即将解禁"
             start = r.date - horizon
             if pd.notna(r.ann_date) and r.ann_date > start:
                 start = r.ann_date
-            i0, i1 = np.searchsorted(dv, np.datetime64(start)), np.searchsorted(dv, np.datetime64(r.date))
-            if i1 > i0:
-                arr[i0:i1, pos[r.code]] += r.ratio
+            i0, i1, j = np.searchsorted(dv, np.datetime64(start)), np.searchsorted(dv, np.datetime64(r.date)), pos[r.code]
+            if i1 > i0 and fs_then[i0, j] > 0:
+                arr[i0:i1, j] += r.shares / fs_then[i0, j]
         out["unlock_ratio"] = pd.DataFrame(arr, index=dates, columns=codes)
         out["unlock_bad"] = out["unlock_ratio"] >= fc["unlock_max_ratio"]
     return out
