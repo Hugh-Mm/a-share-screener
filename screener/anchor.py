@@ -2,7 +2,7 @@
 
 120 日平均换手率从低到高给全市场排名，等权持有 3 只，跌出前 9 名才换，每 4 周的周五收盘调仓，下一交易日开盘执行。
 股票池：非 ST、上市满 60 天、20 日均成交额 ≥ 3000 万、流通市值 ≥ 10 亿、30 天内无大额解禁、不连亏 2 季、近 4 季盈利。
-2026-12-22 换成回测收益最高的方案（scripts/best_grid.py anchor）：年化约 17.1%（换起始周为 13.2% ~ 17.1%），最大回撤约 -22%，见 reports/best_grid.md。
+2026-12-22 换成回测收益最高的方案（scripts/best_grid.py anchor，见 reports/best_grid.md）；现在的回测数字看 reports/backtest_main.md。
 """
 from __future__ import annotations
 

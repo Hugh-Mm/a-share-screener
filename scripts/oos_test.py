@@ -34,8 +34,8 @@ from screener import fundpanel, store
 
 REAL = store.DATA
 np.seterr(all="ignore")
-SPAN = {"pre": ("2005-06-01", "2010-12-31", "2007-01-01"), "old": ("2010-03-01", "2016-12-31", "2011-01-01"), "full": ("2016-01-04", "2099-01-01", "2017-01-01")}      # 数据起止、开始算成绩的日子
-HALVES = {"pre": (("2007-01-01", "2008-12-31"), ("2009-01-01", "2010-12-31")), "old": (("2011-01-01", "2013-12-31"), ("2014-01-01", "2016-12-31"))}
+SPAN = {"pre": ("2005-06-01", "2010-12-31", "2007-01-01"), "precap": ("2005-06-01", "2010-12-31", "2007-01-01"), "old": ("2010-03-01", "2016-12-31", "2011-01-01"), "full": ("2016-01-04", "2099-01-01", "2017-01-01")}      # 数据起止、开始算成绩的日子
+HALVES = {"pre": (("2007-01-01", "2008-12-31"), ("2009-01-01", "2010-12-31")), "precap": (("2007-01-01", "2008-12-31"), ("2009-01-01", "2010-12-31")), "old": (("2011-01-01", "2013-12-31"), ("2014-01-01", "2016-12-31"))}
 
 
 def one_stock(c, dead, a, b):
@@ -125,6 +125,8 @@ def one_pre(c, dead, a, b):
             raw = r[t0]
             r[t0] = (1 + r[t0]) * max(k / (1 + q), 1.0) - 1
             fix.append((c, d[t0], k, q, raw, r[t0]))
+    if CAP:                                                          # precap：每天涨跌最多算 10.5%，看结果是不是靠停牌重组后复牌暴涨撑起来的
+        r = np.clip(r, -.105, .105)
     P = R[0] * np.cumprod(1 + r)
     fac = P / R
     o = pd.DataFrame({"date": d, "code": c, **{x: t[x].values * fac for x in ("open", "high", "low")}, "close": P, "volume": t.volume.values})
@@ -135,7 +137,7 @@ def one_pre(c, dead, a, b):
     return o, pd.Series(R, index=d), pd.Series(fac, index=d), fs, pd.read_parquet(g).assign(code=c) if g.exists() else None
 
 
-PRE_LOG = []
+PRE_LOG, CAP = [], False
 
 
 def steps(x, tol):
@@ -150,6 +152,8 @@ def steps(x, tol):
 
 def build(kind):
     t0 = time.time()
+    global CAP
+    CAP = kind == "precap"
     a, b = (pd.Timestamp(x) for x in SPAN[kind][:2])
     out = DIR / kind
     shutil.rmtree(out, ignore_errors=True)
@@ -158,7 +162,7 @@ def build(kind):
     dead = [c for c in dead_codes() if c not in ("sh688688",)]
     todo = [(c, True) for c in dead] + ([(c, False) for c in old_codes()] if kind != "full" else [])
     with ThreadPoolExecutor(4) as ex:
-        R = [x for x in ex.map(lambda q: (one_pre if kind == "pre" else one_stock)(*q, a, b), todo) if x is not None]
+        R = [x for x in ex.map(lambda q: (one_pre if kind.startswith("pre") else one_stock)(*q, a, b), todo) if x is not None]
     print(f"{kind}：{len(todo)} 只里有数据的 {len(R)}，{time.time() - t0:.0f}s", flush=True)
     day = pd.concat([x[0] for x in R], ignore_index=True)
     cap, hist, fac_end, sh, fin, scale, px_end = [], [], {}, [], [], [], {}
@@ -179,7 +183,7 @@ def build(kind):
                 tot = float(q.cap.iloc[-1])
                 f_p = fac.reindex(fac.index.union(q.period)).ffill().bfill().reindex(q.period).values
                 scale.append(pd.DataFrame({"code": c, "when": q.period.values, "v": tot * f_p / (fac_end[c] * q.cap.values)}))
-            fin.append(fi[fi.period >= ("2003-01-01" if kind == "pre" else "2006-01-01")])
+            fin.append(fi[fi.period >= ("2003-01-01" if kind.startswith("pre") else "2006-01-01")])
         sh.append((c, fl, tot))
     M = {"shares": pd.DataFrame(sh, columns=["code", "float_shares", "total_shares"]),
          "factors": pd.DataFrame({"code": list(fac_end), "factor": list(fac_end.values()), "raw_close": [px_end[c] for c in fac_end], "last_date": ""}),
@@ -389,14 +393,19 @@ def publish():
     patch("full")
     ks = ("cagr", "train", "valid", "mdd", "sharpe")
     R, per = {}, {}
-    for kind in SPAN:
+    for kind in ("pre", "old", "full"):
         R[kind] = {n: {k: v["summary"][k] for k in ks} | {"yearly": v["yearly"]} for n, v in json.loads((DIR / kind / "res.json").read_text()).items()}
         q = pd.read_pickle(DIR / kind / "simple_stats.pkl")          # 简单做法（oos_simple.py）：三因子排名拿 20 只，4 个起始周取平均
         R[kind]["简单做法"] = {k: float(q[k]) for k in ks} | {"yearly": None}
         d = pd.read_pickle(DIR / kind / "curves.pkl")["d"]
         per[kind] = [str(d[0].date()), str(d[-1].date())]
     cut = lambda z: {k: z[k] for k in ks}  # noqa: E731
-    names = [n for n in R["old"] if n not in ("简单做法", "沪深300")] + ["简单做法", "沪深300"]
+    for kind in ("pre", "old", "full"):                              # A、B、C（oos_abc.py）：信号多时在前 10 名里随机挑，取中位数
+        f = bm.ROOT / "reports" / "backtest.json" if kind == "full" else DIR / kind / "rep" / "reports" / "backtest.json"
+        for x in json.loads(f.read_text(encoding="utf-8"))["strategies"]:
+            if x["key"] != "O":
+                R[kind][x["name"]] = {k: x["summary"][k] for k in ks} | {"yearly": None}
+    names = [n for n in R["old"] if n != "沪深300"] + ["沪深300"]
     bm.OOS = {"period": per["old"], "period_pre": per["pre"], "rows": [{"name": n, **R["old"][n], "pre": R["pre"][n], "now": cut(R["full"][n])} for n in names]}
     bm.main()
 

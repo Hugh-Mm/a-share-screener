@@ -21,7 +21,7 @@ from oos_fetch import DIR, dead_codes, old_codes
 
 OUT = DIR / "starts.json"
 P = lambda x, n=1: "-" if x is None or not np.isfinite(x) else f"{x * 100:+.{n}f}%"  # noqa: E731
-NAMES = ["三策略组合", "两策略组合", "简单做法", "静水回踩", "独立思考", "压舱石"]
+NAMES = ["三策略组合", "两策略组合", "简单做法", "简单做法加低市盈率", "静水回踩", "独立思考", "压舱石", "A 低波回调", "B 调整转阳", "C 横盘放量"]
 
 
 def avail(p):
@@ -45,7 +45,7 @@ def _one(c):
             t = pd.read_parquet(g, columns=["date", "close", "volume"])
             t = t[(t.close > 0) & (t.volume > 0)]
             r.insert(0, pd.DataFrame({"date": pd.to_datetime(t.date).dt.strftime("%Y-%m-%d"), "px": t.close.values}))
-    r = pd.concat(r).drop_duplicates("date", keep="last")
+    r = pd.concat(r, ignore_index=True).drop_duplicates("date", keep="last")
     f = pd.read_parquet(b).sort_values("period")
     f = f[f.period >= "2003-12-31"]
     if len(r) < 60 or len(f) < 5:
@@ -86,6 +86,11 @@ def curves():
         med = lambda L: np.median(np.array(L), axis=0)  # noqa: E731
         cv = {"三策略组合": med(bm.combo(d, x["js"], x["dl"], x["an"])), "两策略组合": med(bm.combo(d, None, x["dl"], x["an"])), "简单做法": s["cv"][("三因子（低波动+低换手+低 PB）", 20)],
               "静水回踩": med(x["js"]), "独立思考": np.asarray(x["dl"]), "压舱石": med(x["an"])}
+        cv["简单做法加低市盈率"] = np.mean([np.cumprod(1 + r) for r in pd.read_pickle(DIR / k / "opt.pkl")["S1"]], axis=0)          # optimize.py
+        f = bm.ROOT / "reports" / "backtest.json" if k == "full" else DIR / k / "rep" / "reports" / "backtest.json"                # oos_abc.py
+        j = json.loads(f.read_text(encoding="utf-8"))
+        assert j["equity_dates"] == [x.strftime("%Y-%m-%d") for x in d], f"{f} 和其他曲线的日期对不上，先重跑 oos_abc.py {k}"
+        cv |= {x["name"]: np.asarray(x["equity"], float) for x in j["strategies"] if x["key"] != "O"}
         K = pd.read_pickle(DIR / k / "best.pkl")
         D, st = K["D"], pd.read_pickle(DIR / k / "st.pkl")
         s0, C, U = D["start_i"], D["C"], K["univ"] & ~st
@@ -150,40 +155,46 @@ def roll():
 def write():
     o = json.loads(OUT.read_text())
     A, V, N = o["ann"], o["value"]["全部"], o["now"]
-    al = NAMES + ["全市场平均", "沪深300"]
-    rows = [{"name": n, "ex_old": A["2011-2016"][n] - A["2011-2016"]["全市场平均"], "ex_now": A["2017-2026"][n] - A["2017-2026"]["全市场平均"], "cheap": V[n]["便宜"]["mid"], "dear": V[n]["贵"]["mid"]} for n in al]
+    al, U = NAMES + ["全市场平均", "沪深300"], "全市场平均"
+    ex = lambda n, k: A[k][n] - A[k][U]  # noqa: E731
+    K = [f"{a}-{b}" for a, b in KINDS.values()]
+    rows = [{"name": n, "ex_pre": ex(n, K[0]), "ex_old": ex(n, K[1]), "ex_now": ex(n, K[2]), "cheap": V[n]["便宜"]["mid"], "dear": V[n]["贵"]["mid"]} for n in al]
     f = bm.ROOT / "reports" / "backtest_main.json"
     j = json.loads(f.read_text(encoding="utf-8"))
     N["date"] = min(N["date"], j["period"][1])                       # 估值按月底记，最后一个月写实际的数据日
-    j["starts"] = {"rows": rows, "now": N, "then": o["then"], "cuts": o["cuts"], "all": [A["2011-2016"]["全市场平均"], A["2017-2026"]["全市场平均"]], "n": o["roll"]["1"]["简单做法"]["n"]}
+    j["starts"] = {"rows": rows, "now": N, "then": o["then"], "cuts": o["cuts"], "all": [A[k][U] for k in K], "n": o["roll"]["1"]["简单做法"]["n"]}
     f.write_text(json.dumps(j, ensure_ascii=False, default=float, separators=(",", ":")), encoding="utf-8")
     pt = lambda x: f"{x * 100:+.1f}"  # noqa: E731
     T = o["then"]
-    L = ["# 起点会不会左右回测结论（2026-12-23）", "", "用户问：以前的数据是不是从股票便宜时开始算，现在是从贵的时候开始算？怎么改进测试方法？", "",
-         "## 一、两段的起点其实都在贵的时候", "", "同一批股票（2017 年前上市的，含后来退市的），用当时的股价、当时财报里的股本和净资产算，取中位数：", "",
-         "| 时间 | 市净率 | 市盈率 | 在 2010 年以来的位置 |", "| --- | --- | --- | --- |"]
-    for lab, z in (("2010 年底（2011–2016 的起点）", T["2010-12-31"]), ("2016 年底（2017 至今的起点）", T["2016-12-31"]), (f"现在（{N['date']}）", N)):
+    L = ["# 起点会不会左右回测结论", "", "用户 2026-12-23 问：以前的数据是不是从股票便宜时开始算，现在是从贵的时候开始算？怎么改进测试方法？2026-12-24 补上 2007–2010 年，并改正了历史市净率偷看以后分红的错，全部重算。", "",
+         "## 一、三段的起点贵不贵", "", "同一批股票（含后来退市的），用当时的股价、当时财报里的股本和净资产算，取中位数：", "", "| 时间 | 市净率 | 市盈率 | 在 2005 年以来的位置 |", "| --- | --- | --- | --- |"]
+    for lab, z in (("2006 年底（2007–2010 的起点）", T["2006-12-31"]), ("2010 年底（2011–2016 的起点）", T["2010-12-31"]), ("2016 年底（2017 至今的起点）", T["2016-12-31"]), (f"现在（{N['date']}）", N)):
         L.append(f"| {lab} | {z['pb']:.2f} | {z['pe']:.0f} | 比 {z['pct']:.0%} 的月份贵 |")
-    L += ["", "- 现在按市净率算便宜；但市盈率仍高，因为很多公司利润差。", "- 两段真正的差别在后面的行情：2011–2016 年随便买全市场，平均每年 " + P(A["2011-2016"]["全市场平均"]) + "；2017 至今只有 " + P(A["2017-2026"]["全市场平均"]) + "。前一段反而更好赚。", "",
-          "## 二、剔除行情：每年比“随便买”多几个点", "", "随便买 = 每个月底把符合流动性过滤的股票等权全买，拿一个月再平均一次，不算成本。", "", "| 做法 | 2011–2016（没见过） | 2017 至今（用来挑规则） |", "| --- | --- | --- |"]
-    L += [f"| {x['name']} | {pt(x['ex_old'])} | {pt(x['ex_now'])} |" for x in rows if x["name"] != "全市场平均"]
-    L += ["", "精调过的几种，在没见过的年份比随便买每年少 7~10 个点。同样买冷清便宜股票的简单做法没有掉队，所以差的不是起点，也不全是风格，主要是调过头的那部分（精挑买点、只拿几只、恐慌日打分）。", "", "## 三、每个月都当一次起点", ""]
+    L += ["", "- 2005 年底和 2008 年 10 月的低点都是 1.62，2007 年 9 月和 2015 年 5 月的高点是 6.13 和 6.25。现在按市净率算便宜；市盈率仍高，因为很多公司利润差。",
+          f"- 随便买全市场，三段平均每年 {P(A[K[0]][U])}、{P(A[K[1]][U])}、{P(A[K[2]][U])}，行情本身差很多，所以只看赚多少没法比，要看比随便买多多少。", "",
+          "## 二、剔除行情：每年比“随便买”多几个点", "", "随便买 = 每个月底把符合流动性过滤的股票等权全买，拿一个月再平均一次，不算成本。", "", "| 做法 | 2007–2010（没见过） | 2011–2016（没见过） | 2017 至今（用来挑规则） |", "| --- | --- | --- | --- |"]
+    L += [f"| {x['name']} | {pt(x['ex_pre'])} | {pt(x['ex_old'])} | {pt(x['ex_now'])} |" for x in rows if x["name"] != U]
+    L += ["", "- **三个主策略和两个组合，在两段没见过的年份里每年都比随便买少 7~13 个点**，两段几乎一样，不是碰巧。2017 至今那一列的优势，主要是用同一段数据挑规则挑出来的。",
+          "- 简单做法两段都和随便买差不多，没有掉队。",
+          "- A、B、C 也没有掉队；A 在 2007–2010 多出来的部分，几乎全靠 2008 年“大盘弱势不开仓”躲过大跌（2008 年 A +1%，随便买 −65%），其余三年都跑输。",
+          "- 静水、A、B、C 信号多时是随机挑、取中位数；按顺序买、扣最低佣金的真实账户见 `capital_tiers.json`。", "", "## 三、每个月都当一次起点", ""]
     for y in ("1", "3", "5"):
         R = o["roll"][y]
-        L += [f"拿 {y} 年，{R['简单做法']['n']} 个起点（2011–2026）：", "", "| 做法 | 年化中位 | 最差 | 最好 | 亏钱的起点 | 赢过随便买 |", "| --- | --- | --- | --- | --- | --- |"]
-        L += [f"| {n} | {P(q['mid'])} | {P(q['worst'])} | {P(q['best'])} | {q['lose']:.0%} | {'-' if n == '全市场平均' else format(q['vs_all'], '.0%')} |" for n, q in R.items()] + [""]
+        L += [f"拿 {y} 年，{R['简单做法']['n']} 个起点（2007–2026）：", "", "| 做法 | 年化中位 | 最差 | 最好 | 亏钱的起点 | 赢过随便买 |", "| --- | --- | --- | --- | --- | --- |"]
+        L += [f"| {n} | {P(q['mid'])} | {P(q['worst'])} | {P(q['best'])} | {q['lose']:.0%} | {'-' if n == U else format(q['vs_all'], '.0%')} |" for n, q in R.items()] + [""]
     L += ["## 四、起点便宜和贵，差多少（拿 1 年的中位数，括号里是比随便买多几个点）", "", f"按市净率中位数三等分：低于 {o['cuts'][0]} 算便宜，高于 {o['cuts'][1]} 算贵。", ""]
-    for seg in ("全部", "2011–2016", "2017 至今"):
-        S = o["value"][seg]
+    for seg, S in o["value"].items():
         L += [f"**{seg}**（便宜 {S['简单做法']['便宜']['n']} 个起点，中间 {S['简单做法']['中间']['n']} 个，贵 {S['简单做法']['贵']['n']} 个）", "", "| 做法 | 便宜 | 中间 | 贵 |", "| --- | --- | --- | --- |"]
-        L += [f"| {n} | " + " | ".join(f"{P(S[n][k]['mid'])}" + ("" if n == "全市场平均" else f"（{pt(S[n][k]['ex'])}）") for k in ("便宜", "中间", "贵")) + " |" for n in al] + [""]
-    L += ["- 从便宜时开始，几乎什么都赚得更多，“随便买”也一样；从贵时开始，随便买亏钱，我们的做法大多还能小赚。",
-          "- 也就是说这些做法主要是**防守型**：贵的时候、跌的时候比别人好；便宜反弹时常常跑不过随便买（独立思考除外）。", "",
+        L += [f"| {n} | " + " | ".join(f"{P(S[n][k]['mid'])}" + ("" if n == U else f"（{pt(S[n][k]['ex'])}）") for k in ("便宜", "中间", "贵")) + " |" for n in al] + [""]
+    L += ["- 从便宜时开始，几乎什么都赚得更多，“随便买”也一样；从贵时开始，随便买亏钱，这些做法大多少亏。它们主要是**防守型**。", "",
           "## 五、以后的测试按这个来", "", "1. 不只看一个起点：每个月都当一次起点，看中位数、最差、亏钱的比例。", "2. 不只看赚多少：同时看比“随便买”多多少，把行情好坏剔掉。", "3. 按起点时贵不贵分开看。", "4. 见过的年份和没见过的年份永远分开列，不合成一个数。", "",
-          "## 局限", "", "- 相邻起点的持有期大量重叠，16 年里真正的贵贱轮回只有三四次，180 个起点远没有看上去那么多。", "- 便宜的起点大多（64 个里 60 个）落在 2017 年以后，正是用来挑规则的年份，所以精调过的几种在“便宜”一栏偏高。", "- 三等分用了全部年份的数据，只用来描述，不能当买卖信号。",
-          "- 2017 年以后新上市的公司不在估值统计里。两段净值在 2017 年初接起来，接口处重新建仓。压舱石取 4 个起始周的中间值，和回测页（第 1 个起始周）略有不同。", "- 2008 年没有换手数据，还是没测到。", "", "重跑：`python scripts/start_test.py value && python scripts/start_test.py roll && python scripts/start_test.py write`（先跑过 oos_test.py、oos_simple.py；`oos_test.py publish` 会重写 backtest_main.json，之后要再跑一次 write）。", ""]
+          "## 局限", "", "- 相邻起点的持有期大量重叠，20 年里真正的贵贱轮回只有四五次，几百个起点远没有看上去那么多。", "- 便宜的起点大多落在 2017 年以后，正是用来挑规则的年份，所以精调过的几种在“便宜”一栏偏高。", "- 三等分用了全部年份的数据，只用来描述，不能当买卖信号。",
+          "- 2017 年以后新上市的公司不在估值统计里。三段净值接起来，接口处重新建仓。", "- 成本都按现在的费率算；2007–2008 年印花税最高到 0.3% 双边，当时真做会更贵。分红税没算，简单做法每年约少 0.2 个点。", "",
+          "重跑：`python scripts/start_test.py value && python scripts/start_test.py roll && python scripts/start_test.py write`（先跑过 oos_test.py、oos_simple.py、oos_abc.py、optimize.py run；`oos_test.py publish` 会重写 backtest_main.json，之后要再跑一次 write）。", ""]
     (bm.ROOT / "reports" / "start_test.md").write_text("\n".join(L), encoding="utf-8")
-    print("已写 reports/start_test.md", rows)
+    print("已写 reports/start_test.md")
+    for x in rows:
+        print(x["name"], pt(x["ex_pre"]), pt(x["ex_old"]), pt(x["ex_now"]))
 
 
 if __name__ == "__main__":

@@ -382,11 +382,13 @@
     const at = (k, j) => TI.rules[k][i][j] * (1 - w) + TI.rules[k][i + 1][j] * w;
     $("#pp-tier-t").textContent = `${yuan(cap)}的历史表现`;
     $("#pp-bt")._sort = null;
-    const ago = (k, j) => (TI.old && TI.old[k] ? TI.old[k][i][j] * (1 - w) + TI.old[k][i + 1][j] * w : null);
-    table($("#pp-bt"), [{ k: "name", t: "规则", left: true, f: (r) => esc(r.name) + (r.o == null ? "（偏高）" : "") }, { k: "o", t: "2011–2016", tip: "年化，规则没见过的年份", f: (r) => pct(r.o, 1), cls: (r) => updn(r.o) }, { k: "p", t: "最大回撤", f: (r) => pct(r.p, 0) },
+    const ago = (Z, k, j) => (Z && Z[k] ? Z[k][i][j] * (1 - w) + Z[k][i + 1][j] * w : null);
+    table($("#pp-bt"), [{ k: "name", t: "规则", left: true },
+      ...(TI.pre ? [{ k: "x", t: "2007–2010", tip: "年化，规则没见过的年份，含 2008 年大跌", f: (r) => pct(r.x, 1), cls: (r) => updn(r.x) }, { k: "y", t: "最大回撤", f: (r) => pct(r.y, 0) }] : []),
+      { k: "o", t: "2011–2016", tip: "年化，规则没见过的年份", f: (r) => pct(r.o, 1), cls: (r) => updn(r.o) }, { k: "p", t: "最大回撤", f: (r) => pct(r.p, 0) },
       { k: "a", t: "2017 至今", tip: "年化，规则就是用这段数据挑的", f: (r) => pct(r.a, 1), cls: (r) => updn(r.a) }, { k: "b", t: "最大回撤", f: (r) => pct(r.b, 0) },
       { k: "f", t: "手续费占资产", tip: "平均每年", f: (r) => pct(r.f, 1, false) }, { k: "h", t: "平均仓位", f: (r) => pct(r.h, 0, false) }],
-    mineBooks.filter((m) => $("#pp-all").checked || isTop(m)).map((m) => { const k = base(m.key); return { name: m.name, o: ago(k, 0), p: ago(k, 1), a: at(k, 0), b: at(k, 1), f: at(k, 2), h: at(k, 3) }; }));
+    mineBooks.filter((m) => $("#pp-all").checked || isTop(m)).map((m) => { const k = base(m.key); return { name: m.name, x: ago(TI.pre, k, 0), y: ago(TI.pre, k, 1), o: ago(TI.old, k, 0), p: ago(TI.old, k, 1), a: at(k, 0), b: at(k, 1), f: at(k, 2), h: at(k, 3) }; }));
   }
   let TI = null;                  // capital_tiers.json
 
@@ -1262,11 +1264,11 @@
     const O = BM && BM.oos, Z = BM && BM.starts;
     $("#starts-box").hidden = !Z;
     if (Z) {
-      const a = Z.then["2010-12-31"], b = Z.then["2016-12-31"], n = Z.now, p0 = (x) => pct(x, 0, false);
-      $("#starts-h").innerHTML = `起点贵不贵会影响结果。按全市场市净率的中位数，2011 年初是 ${num(a.pb)}，比 2010 年以来 ${p0(a.pct)} 的月份都贵；2017 年初是 ${num(b.pb)}（${p0(b.pct)}）；现在是 <b>${num(n.pb)}（${p0(n.pct)}）</b>，算便宜，不过很多公司利润差，市盈率并不低。所以改看<b>每年比“随便买”多几个点</b>，把行情好坏剔掉。`;
+      const a = Z.then["2010-12-31"], b = Z.then["2016-12-31"], e = Z.then["2006-12-31"], n = Z.now, p0 = (x) => pct(x, 0, false);
+      $("#starts-h").innerHTML = `起点贵不贵会影响结果。按全市场市净率的中位数，${e ? `2007 年初是 ${num(e.pb)}（比 2005 年以来 ${p0(e.pct)} 的月份贵），` : ""}2011 年初是 ${num(a.pb)}（${p0(a.pct)}），2017 年初是 ${num(b.pb)}（${p0(b.pct)}），现在是 <b>${num(n.pb)}（${p0(n.pct)}）</b>，算便宜，不过很多公司利润差，市盈率并不低。所以改看<b>每年比“随便买”多几个点</b>，把行情好坏剔掉。`;
       $("#starts")._sort = null;
       const ex = (k) => ({ f: (x) => (x.name === "全市场平均" ? "0" : `${x[k] > 0 ? "+" : ""}${num(x[k] * 100, 1)}`), cls: (x) => updn(x[k]) }), r = (k) => ({ f: (x) => pct(x[k], 1), cls: (x) => updn(x[k]) });
-      table($("#starts"), [{ k: "name", t: "做法", left: true, f: (x) => (x.name === "全市场平均" ? "随便买（全市场平均）" : esc(x.name)) }, { k: "ex_old", t: "2011–2016", tip: "每年比随便买多几个点；规则没见过的年份", ...ex("ex_old") }, { k: "ex_now", t: "2017 至今", tip: "每年比随便买多几个点；规则就是用这段挑的", ...ex("ex_now") },
+      table($("#starts"), [{ k: "name", t: "做法", left: true, f: (x) => (x.name === "全市场平均" ? "随便买（全市场平均）" : esc(x.name)) }, ...(Z.rows[0].ex_pre != null ? [{ k: "ex_pre", t: "2007–2010", tip: "每年比随便买多几个点；规则没见过的年份", ...ex("ex_pre") }] : []), { k: "ex_old", t: "2011–2016", tip: "每年比随便买多几个点；规则没见过的年份", ...ex("ex_old") }, { k: "ex_now", t: "2017 至今", tip: "每年比随便买多几个点；规则就是用这段挑的", ...ex("ex_now") },
         { k: "cheap", t: "便宜时买，拿 1 年", tip: "起点时全市场市净率在最低的三分之一，收益的中位数", ...r("cheap") }, { k: "dear", t: "贵时买，拿 1 年", tip: "起点时全市场市净率在最高的三分之一，收益的中位数", ...r("dear") }], Z.rows);
     }
     $$(".oos-box").forEach((d) => { d.hidden = !O; });

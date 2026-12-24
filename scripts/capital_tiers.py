@@ -23,7 +23,7 @@ from screener import fundpanel, store
 
 CAPS = [3000, 5000, 10000, 20000, 30000, 50000, 100000, 200000, 500000, 1000000]
 CM, ST, SL, MF = .00025, .0005, .001, 5
-RULE = {"JS": dict(slots=5, tp=.25, maxd=60), "DL": dict(slots=5, tp=None, maxd=10), "AN": dict(slots=3), "SP": dict(slots=20), **{k: dict(slots=5, tp=.20, maxd=60) for k in "ABC"}}
+RULE = {"JS": dict(slots=5, tp=.25, maxd=60), "DL": dict(slots=5, tp=None, maxd=10), "AN": dict(slots=3), "SP": dict(slots=20), "S1": dict(slots=20), **{k: dict(slots=5, tp=.20, maxd=60) for k in "ABC"}}
 SMALL, BIG = {"JS": 3, "DL": 3, "AN": 2}, {"JS": 5, "DL": 5, "AN": 3}      # 和 config 的 paper.plan 一致；10 万以下用 SMALL
 SP_BY = [(0, 3), (20000, 5), (50000, 10), (100000, 20)]                      # 简单做法：钱越少只数越少，每只约 4000 元以上（config 的 simple.by_cap）
 COMBO = {"MX": ("JS", "DL", "AN"), "M2": ("DL", "AN")}
@@ -47,10 +47,12 @@ def prep(kind):
         z = np.where(ok[t] & np.isfinite(x[t]), x[t], np.inf)
         r = np.argsort(z, kind="stable")[:n]
         return r[np.isfinite(z[r])]
+    p = lambda x: pd.DataFrame(np.where(K["univ"][wk], x[wk], np.nan)).rank(axis=1, pct=True).values  # noqa: E731
+    s1 = dict(zip(wk, -((1 - p(K["vol20"])) + (1 - p(K["turn"][20])) + p(K["bp"]) + p(K["ep"]))))              # 简单做法再加一项低市盈率（optimize.py 的 S1）
     cur = store.read_meta("factors").set_index("code")["factor"].reindex(codes)
     out = dict(dates=d, codes=codes, s0=s0, wk=wk, O=D["O"].astype(np.float64), C=D["C"].astype(np.float64), H=D["H"].astype(np.float32), lim=D["lim"],
                F=store.hist_wide("factor", d, codes).bfill().fillna(cur).values.astype(np.float64),
-               JS={t: np.flatnonzero(S[t]) for t in range(s0, len(d))}, AN={t: top(K["turn"][120], t) for t in wk}, SP={t: top(K["rp"], t) for t in wk})
+               JS={t: np.flatnonzero(S[t]) for t in range(s0, len(d))}, AN={t: top(K["turn"][120], t) for t in wk}, SP={t: top(K["rp"], t) for t in wk}, S1={t: top(s1, t) for t in wk})
     del K, S, ok
     Z = pd.read_pickle(bm.BASE / "short_cache.pkl")                                   # 独立思考：打分和 backtest_main.part2 一样
     ndt, m5 = Z["ndt"], pd.Series(np.log1p(np.nan_to_num(Z["mk"]))).rolling(5).sum().values
@@ -132,7 +134,7 @@ def one(a):
             per = (eqs(q, t) if t >= s0 else q["cash"]) / q["slots"]
             ok = lambda j: right[j] and C[t, j] / F[t, j] * (200 if star[j] else 100) * 1.012 + MF <= per  # noqa: B023,E731
             free = lambda: q["slots"] - (len(q["pos"]) - len(q["sell"]))  # noqa: B023,E731
-            if q["k"] in ("AN", "SP"):
+            if q["k"] in ("AN", "SP", "S1"):
                 if t not in wk and t != s0 - 1:
                     continue
                 r = G[q["k"]].get(t)
@@ -183,7 +185,7 @@ def run(kind, keys):
             rows = []
             for cap in CAPS:
                 sl = SMALL if cap < 1e5 else BIG
-                parts = {p: sl[p] for p in COMBO[k]} if k in COMBO else {k: [n for c, n in SP_BY if cap >= c][-1] if k == "SP" else RULE[k]["slots"]}
+                parts = {p: sl[p] for p in COMBO[k]} if k in COMBO else {k: [n for c, n in SP_BY if cap >= c][-1] if k in ("SP", "S1") else RULE[k]["slots"]}
                 rows.append(tier(pool, parts, cap, 40 if "JS" in parts else 1 if k in "ABC" else 4))
             (DIR / kind / f"tier_{k}.json").write_text(json.dumps(rows))
             print(kind, k, " ".join(f"{c // 1000}千:{r[0]:+.1%}/{r[1]:.0%}/费{r[2]:.1%}/仓{r[3]:.0%}" for c, r in zip(CAPS, rows)), f"{time.time() - t0:.0f}s", flush=True)

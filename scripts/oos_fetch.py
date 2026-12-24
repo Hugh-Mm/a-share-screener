@@ -240,6 +240,12 @@ if __name__ == "__main__":
             f = DIR / "pre_raw" / f"{c}.parquet"
             return pd.read_parquet(f) if f.exists() else f_pre_dead(c)
         pull("pre_raw", pre_codes(False)[::-1], fr, 1)
+    elif k == "pre_raw3":            # 再从中间开一路
+        def fm(c):
+            f = DIR / "pre_raw" / f"{c}.parquet"
+            return pd.read_parquet(f) if f.exists() else f_pre_raw(c)
+        q = [c for c in pre_codes(False) if not (DIR / "pre_raw" / f"{c}.parquet").exists()]
+        pull("pre_raw", q[len(q) // 2:] + q[:len(q) // 2], fm, 3)
     elif k == "pre_hfq":             # 配过股的（除权参考价只能从后复权里看出来）
         q = []
         for c in pre_codes(False):

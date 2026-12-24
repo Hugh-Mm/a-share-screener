@@ -3,7 +3,7 @@
 规则和 reports/best_grid.md 选定的一致，数字和选股策略页的卡片相同：
   静水回踩  5 只，信号多时随机挑，跑 200 次取中位；收盘涨 25% 或满 60 个交易日，第二天开盘卖
   独立思考  跌停 ≥ 50 家或 5 日累计跌 ≥ 5% 时，第二天开盘买打分前 5 名，拿 10 个交易日
-  压舱石    120 日换手最低的 3 只，跌出前 9 名才换，每 4 周调仓
+  压舱石    120 日换手最低的 3 只，跌出前 9 名才换，每 4 周调仓；从哪一周开始有 4 种可能，取中间值，逐笔列的是第 1 种
   三策略组合 资金平分成 3 份，每年重新平分一次；压舱石轮流用 4 个起始周，跑 200 次取中位
   两策略组合 去掉静水回踩，只有独立思考和压舱石两份，其他一样
 成本都按佣金 0.025%×2、印花税 0.05%、滑点 0.1%×2。
@@ -138,8 +138,9 @@ def part1():
     nm = store.read_meta("universe").set_index("code")["name"]
     lst = [{"code": x.code, "name": nm.get(x.code, x.code), "buy": x.buy, "sell": x.sell, "hold": int(x.hold), "ret": bt.r4(x.ret)} for x in ta.sort_values("buy").itertuples()]
     ny = lambda rec: bt.r4(len(an_trades(rec, D)) / yrs, 1)  # noqa: E731
-    an = block("AN", "压舱石", summ([A[0][0]], d, n_year=None, buys_year=ny(A[0][1])), d, ta, by_reason=grp(ta, "reason"), trades=lst,
-               vary=[{"name": f"调仓往后错 {i} 周", **summ([A[i][0]], d, n_year=None, buys_year=ny(A[i][1]))[0]} for i in (1, 2, 3)])
+    # 主数字取 4 个起始周的中间值；2026-12-24 以前用的是第 1 个起始周，恰好是 4 个里最好的，偏高约 2 个点
+    an = block("AN", "压舱石", summ([a[0] for a in A], d, n_year=None, buys_year=bt.r4(float(np.mean([ny(a[1]) for a in A])), 1)), d, ta, by_reason=grp(ta, "reason"), trades=lst,
+               vary=[{"name": f"第 {i + 1} 个起始周", **summ([A[i][0]], d, n_year=None, buys_year=ny(A[i][1]))[0]} for i in range(4)])
     return d, js, an, cv, [a[0] for a in A]
 
 
@@ -223,7 +224,8 @@ def main():
     if OOS:
         q = lambda z: f"{pc(z['cagr'])} | {pc(z['mdd'], 0)} | {z['sharpe']:.2f}"  # noqa: E731
         L += ["", "股票池含后来退市的股票；ST 按当时的价格推断，不用现在的名字；市净率用当时的股价和股本。", "",
-              "2026-12-24 改正：以前算历史市净率用的是前复权价 × 现在的股本，以后分红多的公司会显得更便宜，等于偷看未来。改正后静水回踩 +15.3% → 现在的数字，三策略组合 +18.2% → 现在的数字；独立思考排除的股票池也改成和实盘一致。更早的版本（没有退市股）更高，不要再用。", "",
+              "2026-12-24 改正：以前算历史市净率用的是前复权价 × 现在的股本，以后分红多的公司会显得更便宜，等于偷看未来。独立思考排除的股票池也改成和实盘一致，压舱石改取 4 个起始周的中间值。改正前后："
+              f"静水回踩 +15.3% → {pc(js['summary']['cagr'])}，独立思考 +22.0% → {pc(dl['summary']['cagr'])}，压舱石 +17.5% → {pc(an['summary']['cagr'])}，三策略组合 +18.2% → {pc(mx['summary']['cagr'])}，两策略组合 +19.1% → {pc(m2['summary']['cagr'])}。更早的数字更高，不要再用。", "",
               f"## 规则没见过的年份：{OOS['period_pre'][0][:4]}–{OOS['period_pre'][1][:4]}、{OOS['period'][0][:4]}–{OOS['period'][1][:4]}", "", "规则全部是用 2017 年以后的数据挑的，前两段没有参与过。简单做法 = 低波动、低换手、低市净率三项排名，拿 20 只，4 周调一次（`scripts/oos_simple.py`）。", "",
               "| 方案 | 2007–2010 年化 | 回撤 | 夏普 | 2011–2016 年化 | 回撤 | 夏普 | 2017 至今年化 | 回撤 | 夏普 |", "| --- |" + " --- |" * 9] + [f"| {x['name']} | {q(x['pre'])} | {q(x)} | {q(x['now'])} |" for x in OOS["rows"]]
     L += ["", "## 逐年", "", "| 年份 | " + " | ".join(x["name"] for x in out["strategies"]) + " |", "| --- |" + " --- |" * 5]

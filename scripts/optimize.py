@@ -381,6 +381,26 @@ def show(kinds, keys=None):
             print(f"{NAME[n]}：" + "；".join(row) + tail)
 
 
+def md():
+    """结果表（Markdown），给报告用。"""
+    ks = ("full", "old", "pre")
+    X = {k: pd.read_pickle(DIR / k / "opt.pkl") for k in ks}
+    print("| 改法 | 第一关 2017 至今 | 第二关 2011–2016 | 第三关 2007–2010（没人看过） | 三段合计每年差 | t 值 | 结果 |\n| --- | --- | --- | --- | --- | --- | --- |")
+    for grp, ref in ((SIMPLE + TIMING, "SP"), (MIX, "MX")):
+        B = {k: line(X[k], ref) for k in ks}
+        for n in grp:
+            cell, ok, df = [], [], []
+            for k in ks:
+                m, mo = line(X[k], n)
+                g = m.sharpe > B[k][0].sharpe and m.mdd >= B[k][0].mdd - .02
+                ok.append(g)
+                df.append((mo - B[k][1]).values)
+                cell.append(f"{P(m.cagr)} / {P(m.mdd, 0)} / {m.sharpe:.2f}" + ("" if n == ref else " ✓" if g else " ✗"))
+            a = np.concatenate(df)
+            tail = "| - | - | 对照 |" if n == ref else f"| {P(a.mean() * 12)} | {a.mean() / a.std(ddof=1) * np.sqrt(len(a)):+.1f} | {'通过' if all(ok) else '最后一关没过' if ok[0] and ok[1] else '前两关没过'} |"
+            print(f"| {NAME[n]} | " + " | ".join(cell) + " " + tail)
+
+
 if __name__ == "__main__":
     c, *a = sys.argv[1:]
     if c == "base":
@@ -389,5 +409,7 @@ if __name__ == "__main__":
         pbq()
     elif c == "run":
         run(a[0], a[1:])
+    elif c == "md":
+        md()
     else:
         show([x for x in a if x in ("pre", "old", "full")], [x for x in a if x not in ("pre", "old", "full")])
