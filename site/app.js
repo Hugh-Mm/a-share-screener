@@ -256,6 +256,7 @@
     P.books.sort((x, y) => (ord.indexOf(base(x.key)) + 1 || 9) - (ord.indexOf(base(y.key)) + 1 || 9));
     $$("#pp-group button").forEach((b) => { b.onclick = () => paperGroup(b.dataset.g); });
     $("#pp-all").onchange = () => paperGroup(curGroup);
+    $("#pp-freeze").innerHTML = freezeText();
     const fx = P.plan && P.plan.fixed;
     $('#pp-group [data-g="fixed"]').hidden = !fx;
     paperGroup(fx ? "fixed" : "mine");
@@ -272,13 +273,19 @@
       (T.days[T.days.length - 1].d === X.start ? `第一批单子按 ${openDay(X.start)}价买，<b>收盘后结算，那时才有第一天的收益</b>，现在都是 0。` : "");
     return bs;
   }
+  /** 规则有没有被改过：每次更新都和冻结时存的指纹比（screener/freeze.py） */
+  function freezeText() {
+    const f = D.freeze, u = ((D.paper && D.paper.plan && D.paper.plan.freeze) || {}).until;
+    if (!f) return u ? `规则冻结到 ${u}。` : "";
+    return f.ok ? `规则冻结到 ${f.until}，每次更新都自动核对，现在<b>和冻结时一致</b>。` : `<b class="up">⚠ 规则和冻结时不一样</b>：${f.changed.slice(0, 5).map(esc).join("；")}。`;
+  }
   /** 一句话说清这个账户现在在干什么，免得 0% 看起来像坏了 */
   function stateLine(b) {
     const n = b.pending_buys.filter((x) => x.shares).length, k = base(b.key), out = [];
     if (b.positions.length) out.push(`持有 ${b.positions.length} 只`);
     if (n) out.push(`${openDay(b.tape_end)}买 ${n} 只`);
     if (b.pending_sells.length) out.push(`${openDay(b.tape_end)}卖 ${b.pending_sells.length} 只`);
-    return out.join("，") || (k === "DL" ? "空仓，等大盘恐慌" : "ABC".includes(k) && !D.market.ok ? "空仓，大盘弱势不买" : "空仓，等信号");
+    return out.join("，") || (k === "DL" ? "空仓，等大盘恐慌" : k === "ML" && ((D.new || {}).machine || {}).shut ? "空仓，防火门关着" : "ABC".includes(k) && !D.market.ok ? "空仓，大盘弱势不买" : "空仓，等信号");
   }
 
   // ---- 自己填金额：用每天收盘的公开记录（data/tape），在浏览器里按这个金额重算每种规则（sim.js）
@@ -1001,7 +1008,7 @@
     drawMine(S0, H, X, t);
     drawOthers(H);
     drawCompare(S0, H, X);
-    $("#hold-freeze").textContent = X.plan.freeze ? `规则冻结到 ${X.plan.freeze.until}：期间只修错，不改选股和买卖规则。账户从最高点回撤 ${Math.round(X.plan.pause_drawdown * 100)}% 时暂停买入，先核对实盘和回测是否一致。` : "";
+    $("#hold-freeze").innerHTML = X.plan.freeze ? `${freezeText()}期间只修错，不改选股和买卖规则。账户从最高点回撤 ${Math.round(X.plan.pause_drawdown * 100)}% 时暂停买入，先核对实盘和回测是否一致。` : "";
   }
 
   function drawAcct(S, H, X, t) {

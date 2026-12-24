@@ -31,7 +31,7 @@ def _r(x, nd=2):
 
 def write(*, now, mode, w, res, qi, fac_now, ind_map, names, mkt_series, mchg, flows,
           buy_codes, watch_codes, notes, mlabel, cfg, fund=None, extras=None, finfo=None,
-          turn_codes=(), fc_codes=(), strat=None, anchor=None, jingshui=None, duli=None, paper=None, indices=None, abc=None, scores=None, new=None) -> Path:
+          turn_codes=(), fc_codes=(), strat=None, anchor=None, jingshui=None, duli=None, paper=None, indices=None, abc=None, scores=None, new=None, frozen=None) -> Path:
     strat = strat or {}
     sets = {k: (set(b), set(wl)) for k, (b, wl) in strat.items()}
 
@@ -151,7 +151,7 @@ def write(*, now, mode, w, res, qi, fac_now, ind_map, names, mkt_series, mchg, f
                                                        "weekly_rsi_overbought": cfg["exit"]["weekly_rsi_overbought"],
                                                        "time_stop_days": cfg["exit"]["time_stop_days"],
                                                        "time_stop_atr": cfg["exit"]["time_stop_atr"]},
-        "cols": COLS, "rows": rows, "halt": halt, "turns": turns, "anchor": anchor, "jingshui": jingshui, "duli": duli, "paper": paper, "new": new, "tape": tape.months(),
+        "cols": COLS, "rows": rows, "halt": halt, "turns": turns, "anchor": anchor, "jingshui": jingshui, "duli": duli, "paper": paper, "new": new, "freeze": frozen, "tape": tape.months(),
         "abc": {k: {**{x: v[x] for x in ("market_ok", "n_form", "n_cand")}, "rows": [
             {"code": r["code"], "rank": r["rank"], "vol": _r(r["vol"], 5), "turnover": _r(r["turnover"], 5), "pb": _r(r["pb"], 2),
              "float_mv": _r(r["float_mv"] / 1e8, 1)} for r in v["rows"]]} for k, v in (abc or {}).items()},

@@ -23,7 +23,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from screener import abc_rules, anchor, duli, fundpanel, jingshui, machine, paper, repair, score, simple, site_data, sources, store, strategy, tape, valuation  # noqa: E402
+from screener import abc_rules, anchor, duli, freeze, fundpanel, jingshui, machine, paper, repair, score, simple, site_data, sources, store, strategy, tape, valuation  # noqa: E402
 
 REPORTS = ROOT / "reports"
 
@@ -629,6 +629,15 @@ def main() -> int:
         traceback.print_exc()
         print("纸上交易失败：", e)
 
+    # ---- 规则冻结：和冻结时存的指纹比一比
+    frozen = None
+    try:
+        frozen = freeze.check()
+        if not frozen["ok"]:
+            print("::warning::规则和冻结时不一样：", "；".join(frozen["changed"][:10]))
+    except Exception as e:
+        print("规则核对失败：", e)
+
     # ---- 仪表盘数据
     try:
         site_data.write(now=now, mode=mode, w=w, res=res, qi=qi, fac_now=fac_now, ind_map=ind_map, names=names,
@@ -636,7 +645,7 @@ def main() -> int:
                         flows=flows, buy_codes=buy_codes, watch_codes=watch_codes, notes=notes, mlabel=mlabel,
                         cfg=cfg, fund=fund, extras=extras, finfo=finfo, turn_codes=turn_codes, fc_codes=fc_codes,
                         strat=strat, anchor=anchor_out, jingshui=js_out, duli=dl_out, paper=paper_out,
-                        indices=indices, abc=abc_out, scores=scores, new=new_out)
+                        indices=indices, abc=abc_out, scores=scores, new=new_out, frozen=frozen)
     except Exception as e:
         print("仪表盘数据生成失败：", e)
 
