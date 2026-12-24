@@ -245,9 +245,28 @@
     P.books.sort((x, y) => (ord.indexOf(base(x.key)) + 1 || 9) - (ord.indexOf(base(y.key)) + 1 || 9));
     $$("#pp-group button").forEach((b) => { b.onclick = () => paperGroup(b.dataset.g); });
     $("#pp-all").onchange = () => paperGroup(curGroup);
-    paperGroup("mine");
+    const fx = P.plan && P.plan.fixed;
+    $('#pp-group [data-g="fixed"]').hidden = !fx;
+    paperGroup(fx ? "fixed" : "mine");
   }
-  const base = (k) => k.replace(/^[SU]\./, "");         // S. = 2 万元账户，U. = 自己填金额的账户
+  const base = (k) => k.replace(/^[SUF]\./, "");        // S. = 2 万元账户，U. = 自己填金额的账户，F. = 每个 5 万元的账户
+  const ALLKEYS = ["MX", "M2", "SP", "JS", "DL", "AN", "A", "B", "C"];
+  /** 每种做法各给一样多的钱，从固定的一天开始一直记（config 的 paper.plan.fixed）。按每日记录算，和"自己填金额"同一套程序；不看个人的权限设置，谁打开都一样 */
+  async function fixedBooks() {
+    const X = D.paper.plan.fixed, T = await loadTape(), bs = ALLKEYS.map((k) => mineBook(T, k, X.capital, X.start, { ...mineOpt(X.capital), boards: { gem: false, star: false } }, "F", "fixed")).filter(Boolean);
+    if (!bs.length) throw new Error("空");
+    $("#pp-fixed-msg").innerHTML = `每种做法各给 <b>${yuan(X.capital)}</b>，从 ${md(X.start)}收盘开始，一直记下去，看谁赚得多。每天收盘后（约 15:20）更新一次。` +
+      (T.days[T.days.length - 1].d === X.start ? `第一批单子按 ${openDay(X.start)}价买，<b>收盘后结算，那时才有第一天的收益</b>，现在都是 0。` : "");
+    return bs;
+  }
+  /** 一句话说清这个账户现在在干什么，免得 0% 看起来像坏了 */
+  function stateLine(b) {
+    const n = b.pending_buys.filter((x) => x.shares).length, k = base(b.key), out = [];
+    if (b.positions.length) out.push(`持有 ${b.positions.length} 只`);
+    if (n) out.push(`${openDay(b.tape_end)}买 ${n} 只`);
+    if (b.pending_sells.length) out.push(`${openDay(b.tape_end)}卖 ${b.pending_sells.length} 只`);
+    return out.join("，") || (k === "DL" ? "空仓，等大盘恐慌" : "ABC".includes(k) && !D.market.ok ? "空仓，大盘弱势不买" : "空仓，等信号");
+  }
 
   // ---- 自己填金额：用每天收盘的公开记录（data/tape），在浏览器里按这个金额重算每种规则（sim.js）
   const MK = "a-share-mine";
@@ -265,13 +284,13 @@
     return { commission: Q.commission, stamp_tax: Q.stamp_tax, slippage: Q.slippage, keep_rank: Q.keep_rank, rebalance_months: Q.rebalance_months, min_fee: Q.min_fee, afford: true, boards: { gem: cap >= 1e5 || !!h.gem, star: cap >= 5e5 || !!h.star } };
   };
   /** 用 cap 元、从 start 那天收盘开始按规则 k 做，整理成和其他纸上账户一样的格式 */
-  function mineBook(T, k, cap, start, o) {
+  function mineBook(T, k, cap, start, o, tag = "U", group = "mine") {
     const Q = D.paper.plan, rules = Q.rules, cb = COMBO[k], sl = cap >= Q.switch_at ? Q.big_slots : Q.small_slots, parts = cb ? Object.fromEntries(cb[1].map((p) => [p, sl[p]])) : { [k]: Sim.slotsOf(rules[k], cap) };
     const x = Sim.run(T, cap, start, parts, rules, o);
     if (!x) return null;
     const live = D.date >= x.end, i0 = T.days.findIndex((d) => d.d === x.start), end = T.days[T.days.length - 1], idx0 = T.days[i0].idx, idxAt = Object.fromEntries(T.days.map((d) => [d.d, d.idx]));
     const idxNow = live && D.date > x.end ? D.market.close : end.idx, name = (c) => nameOf(c) === c ? T.names[c] || c : nameOf(c), since = (a, b) => `同期沪深300 ${pct(b / a - 1, 1)}`;
-    const out = { key: "U." + k, name: cb ? cb[0] : rules[k].name, group: "mine", source: cb ? "combo" : { JS: "jingshui", DL: "duli", AN: "anchor", SP: "simple" }[k] || k, start: x.start, capital: cap, cash: 0, fees: 0,
+    const out = { key: tag + "." + k, name: cb ? cb[0] : rules[k].name, group, source: cb ? "combo" : { JS: "jingshui", DL: "duli", AN: "anchor", SP: "simple" }[k] || k, start: x.start, capital: cap, cash: 0, fees: 0,
       slots: Object.values(parts).reduce((a, b) => a + b, 0), take_profit: cb ? null : rules[k].take_profit, max_days: cb ? null : rules[k].max_days, positions: [], closed: [], pending_buys: [], pending_sells: [], skipped: [], loss_causes: {}, parts: [], tape_end: x.end };
     let eq = 0;
     Object.entries(x.parts).forEach(([q, b]) => {
@@ -314,7 +333,7 @@
     try { T = await loadTape(); } catch (e) { $("#pp-mine-msg").textContent = "每日记录还没有生成，等下一次收盘更新后再看。"; mineBooks = []; return false; }
     const ds = T.days.map((d) => d.d), start = ds.includes(m.start) ? m.start : ds[0], last = ds[ds.length - 1], o = mineOpt(m.cap);
     $("#pp-start").innerHTML = ds.slice().reverse().map((d) => `<option value="${d}"${d === start ? " selected" : ""}>${d}${d === last ? "（最新，等于现在开始）" : d === ds[0] ? "（最早）" : ""}</option>`).join("");
-    mineBooks = ["MX", "M2", "SP", "JS", "DL", "AN", "A", "B", "C"].map((k) => mineBook(T, k, m.cap, start, o)).filter(Boolean);
+    mineBooks = ALLKEYS.map((k) => mineBook(T, k, m.cap, start, o)).filter(Boolean);
     const Q = D.paper.plan, no = [!o.boards.gem && "创业板（开通要日均资产 10 万）", !o.boards.star && "科创板（要 50 万）"].filter(Boolean);
     $("#pp-mine-msg").innerHTML = `${no.length ? `这个金额默认不买${no.join("、")}；` : ""}三策略组合最多 ${m.cap >= Q.switch_at ? 13 : 8} 只，两策略组合最多 ${m.cap >= Q.switch_at ? 8 : 5} 只，简单做法 ${Sim.slotsOf(Q.rules.SP, m.cap)} 只（钱越少只数越少，免得手续费太高）；佣金每笔最低 ${Q.min_fee} 元；一手超过每只的额度就换下一只。在你的浏览器里算，金额不会上传。` + (m.cap < 10000 ? ' <span class="up">不到 1 万时手续费占比很高，看下面的历史表现。</span>' : "");
     $("#pp-empty").hidden = start !== last || ds.length < 2;                     // 从最新一天开始：还没到买入那天，看起来像"账户没了"
@@ -365,9 +384,11 @@
   let TI = null;                  // capital_tiers.json
 
   async function paperGroup(g) {
-    const P = D.paper, sm = g === "mine";
+    const P = D.paper, sm = g === "mine", fx = g === "fixed";
+    let five = [];
+    if (fx) { try { five = await fixedBooks(); } catch (e) { return paperGroup("mine"); } }
     if (sm && !(await drawMinePaper())) { if (!$("#pp-pick").options.length) return paperGroup("big"); return; }
-    const all = $("#pp-all").checked, books = (sm ? mineBooks : P.books.filter((b) => (b.group || "big") === g)).filter((b) => all || isTop(b));
+    const all = $("#pp-all").checked, books = fx ? five : (sm ? mineBooks : P.books.filter((b) => (b.group || "big") === g)).filter((b) => all || isTop(b));
     curGroup = g;
     $$("#pp-group button").forEach((b) => {
       const on = b.dataset.g === g;
@@ -376,12 +397,27 @@
       b.tabIndex = on ? 0 : -1;
     });
     $("#pp-mine").hidden = $("#pp-mine2").hidden = !sm;
-    $("#pp-causes-box").hidden = sm;
+    $("#pp-causes-box").hidden = sm || fx;
+    $("#pp-fixed-msg").hidden = !fx;
+    $("#pp-all-box").hidden = fx;                       // 每个 5 万元：全部列出来，不用勾选
     curBooks = books;
     $("#pp-sum")._sort = null;
     const t0 = (P.books.find((b) => b.key === "MX") || {}).start, twin = (r) => (r.start === t0 ? (P.books.find((b) => b.key === base(r.key)) || {}).ret : null);       // 起始日不同就不比
     const topCause = (b) => { const e = Object.entries(b.loss_causes || {}).sort((a, c) => c[1] - a[1]); return e.length ? `${e[0][0]}（${e[0][1]} 笔）` : "-"; };
-    table($("#pp-sum"), [
+    if (fx) table($("#pp-sum"), [
+      { k: "name", t: "做法", left: true, f: (r) => esc(r.name) + ("ABC".includes(base(r.key)) ? '<span class="sub">（测试）</span>' : "") },
+      { k: "equity", t: "总资产", f: (r) => money(r.equity) },
+      { k: "gain", t: "赚了（元）", f: (r) => { const v = Math.round(r.equity - r.capital); return `${v > 0 ? "+" : ""}${money(v)}`; }, cls: (r) => updn(Math.round(r.equity - r.capital)), sv: (r) => r.equity - r.capital },
+      { k: "ret", t: "收益", f: (r) => pct(r.ret), cls: (r) => updn(r.ret) },
+      { k: "idx_ret", t: "同期沪深300", f: (r) => pct(r.idx_ret), cls: (r) => updn(r.idx_ret) },
+      { k: "now", t: "现在", left: true, f: stateLine, sv: stateLine },
+      { k: "mdd", t: "最大回撤", f: (r) => pct(r.mdd, 1) },
+      { k: "np", t: "持仓", tip: "现在几只 / 最多几只", f: (r) => `${r.positions.length}/${r.slots}`, sv: (r) => r.positions.length },
+      { k: "n_closed", t: "已平仓", f: (r) => `${r.n_closed}（赚 ${r.n_win} / 亏 ${r.n_loss}）` },
+      { k: "win_rate", t: "胜率", f: (r) => pct(r.win_rate, 0, false) },
+      { k: "fees", t: "已付手续费", tip: "佣金（每笔最低 5 元）+ 印花税", f: (r) => money(r.fees) },
+    ], books, books.some((b) => Math.abs(b.ret) > 1e-9) ? { sortKey: "ret" } : {});
+    else table($("#pp-sum"), [
       { k: "name", t: "账户", left: true }, { k: "start", t: "开始" },
       { k: "equity", t: "总资产", f: (r) => money(r.equity) },
       { k: "ret", t: "总收益", f: (r) => pct(r.ret), cls: (r) => updn(r.ret) },
@@ -417,7 +453,7 @@
     $("#pp-pick").onchange = () => paperBook($("#pp-pick").value);
     paperBook(books[0].key);
   }
-  let curBooks = [], curGroup = "mine";
+  let curBooks = [], curGroup = "fixed";
   function paperBook(key) {
     const b = curBooks.find((x) => x.key === key);
     if (!b) return;
