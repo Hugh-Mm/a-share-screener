@@ -1,10 +1,9 @@
 """不同金额做出来差多少：和纸上账户同样的规则（100 股取整、每笔最低 5 元佣金、没权限的板块不买、买不起换下一只），从 3 千到 100 万各跑一遍。
 
-    python scripts/capital_tiers.py prep full && python scripts/capital_tiers.py prep old     # 信号和真实股价，数据来自 oos_test.py（含退市股、不偷看 ST）
+    python scripts/capital_tiers.py prep full|old|pre     # 信号和真实股价，数据来自 oos_test.py（含退市股、不偷看 ST、用当时的股本）；A、B、C 的名单来自 oos_abc.py
     python scripts/capital_tiers.py slots full|old        # 简单做法：每档金额拿几只合适
-    python scripts/capital_tiers.py run full|old MX M2 JS DL AN SP
-    python scripts/capital_tiers.py write                 # 合成 reports/capital_tiers.json（网页"成绩"页用）
-A、B、C 三行还是旧口径（没有退市股），保留原来的数。
+    python scripts/capital_tiers.py run full|old|pre MX M2 JS DL AN SP A B C
+    python scripts/capital_tiers.py write                 # 合成 reports/capital_tiers.json（网页"纸上账户"页用）
 """
 from __future__ import annotations
 
@@ -24,7 +23,7 @@ from screener import fundpanel, store
 
 CAPS = [3000, 5000, 10000, 20000, 30000, 50000, 100000, 200000, 500000, 1000000]
 CM, ST, SL, MF = .00025, .0005, .001, 5
-RULE = {"JS": dict(slots=5, tp=.25, maxd=60), "DL": dict(slots=5, tp=None, maxd=10), "AN": dict(slots=3), "SP": dict(slots=20)}
+RULE = {"JS": dict(slots=5, tp=.25, maxd=60), "DL": dict(slots=5, tp=None, maxd=10), "AN": dict(slots=3), "SP": dict(slots=20), **{k: dict(slots=5, tp=.20, maxd=60) for k in "ABC"}}
 SMALL, BIG = {"JS": 3, "DL": 3, "AN": 2}, {"JS": 5, "DL": 5, "AN": 3}      # 和 config 的 paper.plan 一致；10 万以下用 SMALL
 SP_BY = [(0, 3), (20000, 5), (50000, 10), (100000, 20)]                      # 简单做法：钱越少只数越少，每只约 4000 元以上（config 的 simple.by_cap）
 COMBO = {"MX": ("JS", "DL", "AN"), "M2": ("DL", "AN")}
@@ -72,6 +71,8 @@ def prep(kind):
 
 def load(kind):
     G.update(pd.read_pickle(DIR / kind / "tiers.pkl"))
+    f = DIR / kind / "abc.pkl"
+    G.update({"sig" + k: v for k, v in pd.read_pickle(f).items()} if f.exists() else {})          # 加前缀：C 已经是收盘价
     c = G["codes"]
     G["star"] = np.array([x.startswith(("sh688", "sh689")) for x in c])
     G["gem"] = np.array([x.startswith(("sz300", "sz301", "sz302")) for x in c])
@@ -153,9 +154,9 @@ def one(a):
                 if t in G["DL"] and len(q["pos"]) <= len(q["sell"]):
                     q["buy"] = [j for j in G["DL"][t] if ok(j) and j not in q["pos"]]
                 continue
-            z = [j for j in G["JS"].get(t, ()) if j not in q["pos"] and ok(j)]
+            z = [j for j in G["JS" if q["k"] == "JS" else "sig" + q["k"]].get(t, ()) if j not in q["pos"] and ok(j)]
             if z:
-                q["buy"] = list(rng.permutation(z))[:free()]
+                q["buy"] = (list(rng.permutation(z)) if q["k"] == "JS" else z)[:free()]          # A、B、C 按优先顺序买，和纸上账户一样
     y = (n - s0) / 242.8
     return cv, costs / y / cv.mean(), expo / (n - s0), nb / y
 
@@ -183,7 +184,7 @@ def run(kind, keys):
             for cap in CAPS:
                 sl = SMALL if cap < 1e5 else BIG
                 parts = {p: sl[p] for p in COMBO[k]} if k in COMBO else {k: [n for c, n in SP_BY if cap >= c][-1] if k == "SP" else RULE[k]["slots"]}
-                rows.append(tier(pool, parts, cap, 40 if "JS" in parts else 4))
+                rows.append(tier(pool, parts, cap, 40 if "JS" in parts else 1 if k in "ABC" else 4))
             (DIR / kind / f"tier_{k}.json").write_text(json.dumps(rows))
             print(kind, k, " ".join(f"{c // 1000}千:{r[0]:+.1%}/{r[1]:.0%}/费{r[2]:.1%}/仓{r[3]:.0%}" for c, r in zip(CAPS, rows)), f"{time.time() - t0:.0f}s", flush=True)
 
@@ -193,10 +194,12 @@ def write():
     o = json.loads(f.read_text())
     G.update(pd.read_pickle(DIR / "full" / "tiers.pkl"))
     o["period"], o["caps"] = [str(G["dates"][G["s0"]].date()), str(G["dates"][-1].date())], CAPS
-    o["old_period"], o["old"], o["stale"] = ["2011-01-04", "2016-12-30"], {}, ["A", "B", "C"]                # stale：还没算退市股的
-    for k in ("MX", "M2", "SP", "JS", "DL", "AN"):
+    o["old_period"], o["old"], o["pre_period"], o["pre"] = ["2011-01-04", "2016-12-30"], {}, ["2007-01-04", "2010-12-31"], {}
+    o.pop("stale", None)
+    for k in ("MX", "M2", "SP", "JS", "DL", "AN", "A", "B", "C"):
         o["rules"][k] = [r[:4] for r in json.loads((DIR / "full" / f"tier_{k}.json").read_text())]
-        o["old"][k] = [r[:2] for r in json.loads((DIR / "old" / f"tier_{k}.json").read_text())]
+        for x in ("old", "pre"):
+            o[x][k] = [r[:2] for r in json.loads((DIR / x / f"tier_{k}.json").read_text())]
     f.write_text(json.dumps(o, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print("已写", f, f.stat().st_size)
 

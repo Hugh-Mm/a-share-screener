@@ -1,10 +1,10 @@
 """起点偏差：回测从哪天开始、当时股票贵不贵，会不会左右结论。
 
-    python scripts/start_test.py value      # 2010 年至今，每个月全市场的市净率、市盈率中位数（同一批股票、当时的股价和股本，含后来退市的）
+    python scripts/start_test.py value      # 2005 年至今，每个月全市场的市净率、市盈率中位数（同一批股票、当时的股价和股本，含后来退市的）
     python scripts/start_test.py roll       # 每个月都当一次起点，拿 1 年、3 年、5 年；再按起点时贵不贵分组；都和同期全市场平均比
     python scripts/start_test.py write      # 写 reports/start_test.md，并把结果加进 reports/backtest_main.json 的 starts
-要先跑过 oos_test.py run old|full 和 oos_simple.py old|full。
-净值 = 2011–2016 那份接上 2017 至今那份；两份各自独立跑，接口处重新建仓。
+三段（pre、old、full）都要先跑过 oos_test.py run 和 oos_simple.py。
+净值 = 2007–2010、2011–2016、2017 至今三份接起来；各自独立跑，接口处重新建仓。
 全市场平均 = 当月底符合流动性过滤的股票等权买入，拿一个月再重新平均，不算成本；它是"闭着眼睛随便买"的结果，用来剔除行情好坏。
 """
 from __future__ import annotations
@@ -28,7 +28,8 @@ def avail(p):
     return pd.Timestamp(p.year, 4, 30) if p.month == 3 else pd.Timestamp(p.year, 8, 31) if p.month == 6 else pd.Timestamp(p.year, 10, 31) if p.month == 9 else pd.Timestamp(p.year + 1, 4, 30)
 
 
-ME = pd.date_range("2010-04-30", "2026-12-31", freq="ME")
+ME = pd.date_range("2005-06-30", "2026-12-31", freq="ME")
+KINDS = {"pre": (2007, 2010), "old": (2011, 2016), "full": (2017, 2026)}
 
 
 def _one(c):
@@ -37,9 +38,16 @@ def _one(c):
     if not a.exists() or not b.exists():
         return None
     r = pd.read_parquet(a, columns=["date", "px", "amt"])
-    r = r[(r.px > 0) & (r.amt.abs() > 0)]
+    r = [r[(r.px > 0) & (r.amt.abs() > 0)][["date", "px"]]]
+    for k in ("pre_raw", "pre_dead"):                                 # 2010 年 3 月以前的股价
+        g = DIR / k / f"{c}.parquet"
+        if g.exists():
+            t = pd.read_parquet(g, columns=["date", "close", "volume"])
+            t = t[(t.close > 0) & (t.volume > 0)]
+            r.insert(0, pd.DataFrame({"date": pd.to_datetime(t.date).dt.strftime("%Y-%m-%d"), "px": t.close.values}))
+    r = pd.concat(r).drop_duplicates("date", keep="last")
     f = pd.read_parquet(b).sort_values("period")
-    f = f[f.period >= "2008-06-30"]
+    f = f[f.period >= "2003-12-31"]
     if len(r) < 60 or len(f) < 5:
         return None
     m = r.sort_values("date").groupby(r["date"].str[:7]).px.last()
@@ -63,7 +71,7 @@ def value():
     z = z[z.n > 500]
     z["pct"] = z.pb.rank(pct=True)
     z.to_pickle(DIR / "value.pkl")
-    for d in ("2010-12-31", "2012-11-30", "2013-06-30", "2014-06-30", "2015-05-31", "2016-01-31", "2016-12-31", "2018-12-31", "2020-12-31", "2021-12-31", "2022-10-31", "2024-01-31", "2024-08-31", "2025-12-31", "2026-06-30", str(z.index[-1].date())):
+    for d in ("2005-11-30", "2006-12-31", "2007-09-30", "2008-10-31", "2010-12-31", "2012-11-30", "2013-06-30", "2014-06-30", "2015-05-31", "2016-01-31", "2016-12-31", "2018-12-31", "2020-12-31", "2021-12-31", "2022-10-31", "2024-01-31", "2024-08-31", "2025-12-31", "2026-06-30", str(z.index[-1].date())):
         q = z.loc[:d].iloc[-1]
         print(z.loc[:d].index[-1].date(), f"{int(q.n)} 只 市净率中位 {q.pb:.2f} 市盈率中位 {q.pe:.0f} 最大 300 只市净率 {q.pb_big:.2f}  历史分位 {q.pct:.0%}")
 
@@ -71,7 +79,7 @@ def value():
 def curves():
     """每种做法接起来的月收益，和同期全市场平均、沪深300。"""
     M = {}
-    for k in ("old", "full"):
+    for k in KINDS:
         x = pd.read_pickle(DIR / k / "curves.pkl")
         d = x["d"]
         s = pd.read_pickle(DIR / k / "simple.pkl")
@@ -88,7 +96,7 @@ def curves():
         m["全市场平均"] = pd.Series(ew, index=m.index[:len(ew)])
         M[k] = m
         del K, D, dd
-    m = pd.concat([M["old"], M["full"]])
+    m = pd.concat([M[k] for k in KINDS])
     h = pd.read_parquet(DIR / "hs300.parquet").set_index("date").close.resample("ME").last().pct_change()
     m["沪深300"] = h.reindex(m.index)
     return m
@@ -100,8 +108,8 @@ def roll():
     L = np.log1p(m)
     out = {"months": [str(m.index[0].date()), str(m.index[-1].date())], "roll": {}, "value": {}, "now": {}}
     yrs = lambda n, y: L[n].rolling(12 * y).sum().shift(-12 * y).dropna() / y  # noqa: E731    从下个月起拿 y 年的年化（对数）
-    pre = pd.Timestamp("2010-12-31")
-    L.loc[pre] = 0.0                                                # 2011 年 1 月初也算一个起点
+    pre = pd.Timestamp("2006-12-31")
+    L.loc[pre] = 0.0                                                # 2007 年 1 月初也算一个起点
     L.sort_index(inplace=True)
     for y in (1, 3, 5):
         rows = {}
@@ -113,13 +121,13 @@ def roll():
         print(f"\n拿 {y} 年，{rows['简单做法']['n']} 个起点")
         for n, q in rows.items():
             print(f"  {n}：中位年化 {P(q['mid'])} 最差 {P(q['worst'])} 最好 {P(q['best'])} 亏钱 {q['lose']:.0%} | 赢全市场平均 {q['vs_all']:.0%}（中位多 {P(q['ex_all'])}）赢沪深300 {q['vs_300']:.0%}")
-    # 按起点时贵不贵分组（市净率中位数在 2010 年以来的三等分），拿 1 年
+    # 按起点时贵不贵分组（市净率中位数在 2006 年底以来的三等分），拿 1 年
     q = v.pb.reindex(L.index)
     lab = pd.cut(q.rank(pct=True), [0, 1 / 3, 2 / 3, 1], labels=["便宜", "中间", "贵"])
     print("\n三等分的市净率分界：", q.quantile([1 / 3, 2 / 3]).round(2).tolist(), "现在", round(float(v.pb.iloc[-1]), 2), f"分位 {v.pct.iloc[-1]:.0%}")
     out["cuts"], out["now"] = q.quantile([1 / 3, 2 / 3]).round(2).tolist(), {"date": str(v.index[-1].date()), "pb": round(float(v.pb.iloc[-1]), 2), "pe": round(float(v.pe.iloc[-1]), 1), "pct": round(float(v.pct.iloc[-1]), 2)}
-    out["then"] = {d: {"pb": round(float(v.pb.loc[:d].iloc[-1]), 2), "pe": round(float(v.pe.loc[:d].iloc[-1]), 1), "pct": round(float(v.pct.loc[:d].iloc[-1]), 2)} for d in ("2010-12-31", "2016-12-31")}
-    for seg, (a, b) in {"全部": ("2010", "2027"), "2011–2016": ("2010", "2016-12-31"), "2017 至今": ("2016-12-31", "2027")}.items():
+    out["then"] = {d: {"pb": round(float(v.pb.loc[:d].iloc[-1]), 2), "pe": round(float(v.pe.loc[:d].iloc[-1]), 1), "pct": round(float(v.pct.loc[:d].iloc[-1]), 2)} for d in ("2006-12-31", "2010-12-31", "2016-12-31")}
+    for seg, (a, b) in {"全部": ("2006-12-31", "2027"), "2007–2010": ("2006-12-31", "2010-11-30"), "2011–2016": ("2010-12-31", "2016-11-30"), "2017 至今": ("2016-12-31", "2027")}.items():
         print(seg, "起点里 便宜/中间/贵 各几个月", lab.loc[a:b].value_counts().to_dict())
         out["value"][seg] = {}
         for n in NAMES + ["全市场平均", "沪深300"]:
@@ -132,7 +140,7 @@ def roll():
     Y = np.expm1(L.groupby(L.index.year).sum()).iloc[1:]
     X = Y.sub(Y["全市场平均"], axis=0)
     print((Y * 100).round(0).to_string())
-    for a, b in ((2011, 2016), (2017, 2026)):
+    for a, b in KINDS.values():
         z = np.expm1(L.loc[str(a):str(b)].mean() * 12)
         print(a, b, "年化", (z * 100).round(1).to_dict(), "\n   比全市场", ((z - z["全市场平均"]) * 100).round(1).to_dict(), "\n   赢全市场的年份", {n: int((X.loc[a:b, n] > 0).sum()) for n in NAMES}, "/", b - a + 1)
         out.setdefault("ann", {})[f"{a}-{b}"] = {k: float(x) for k, x in z.items()}

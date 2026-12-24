@@ -3,7 +3,8 @@
     python scripts/live_vs_backtest.py prep                 # 读全部行情，存成宽表（约 1 分钟）
     python scripts/live_vs_backtest.py run [抽几天] [种子]   # 每个策略抽几天对照
 数据用 oos_test.py 的 full（2016 年至今，含退市股）；回测名单来自 capital_tiers.py prep full 的 tiers.pkl。
-财报按法定披露截止日能看到的算（两边口径一样），ST 用同一份价格推断的结果，所以剩下的差别只可能来自规则写得不一样。
+给实盘程序的是那一天真正能看到的东西：当天的复权因子、当天的总股本、按法定披露截止日已经公布的财报；ST 用同一份价格推断的结果。
+这样回测里偷看未来的地方会直接对不上。第一版（2026-12-24 上午）两边都用了现在的复权因子和股本，没发现总市值把以后的分红也算进去了。
 """
 from __future__ import annotations
 
@@ -34,8 +35,16 @@ def prep():
     c = w["close"]
     fac = store.read_meta("factors").set_index("code")["factor"].reindex(c.columns)
     fund = fundpanel.build(c.index, c.columns, c / fac.values, cfg, live=False)
-    pd.to_pickle(dict(w=w, fac=fac, fund={k: fund[k] for k in ("float_mv", "unlock_bad", "loss_streak")}), F)
+    ft = store.hist_wide("factor", c.index, c.columns).bfill().fillna(fac)                       # 当天的复权因子
+    v = pd.read_parquet(DIR / "full" / "scale.parquet").drop_duplicates(["code", "when"], keep="last").pivot(index="when", columns="code", values="v").sort_index()
+    v.index = pd.DatetimeIndex(v.index).astype(c.index.dtype)
+    v = v.reindex(v.index.union(c.index)).ffill().reindex(c.index).reindex(columns=c.columns).fillna(1.0)
+    tot = store.read_meta("shares").set_index("code")["total_shares"].reindex(c.columns).values * ft / (fac.values * v)      # 当天的总股本
+    pd.to_pickle(dict(w=w, fac=fac, ft=ft.astype(np.float32), tot=tot.astype(np.float64), fund={k: fund[k] for k in ("float_mv", "unlock_bad", "loss_streak")}), F)
     print(f"宽表 {c.shape}，{time.time() - t0:.0f}s")
+
+
+META = store.read_meta
 
 
 def one(a):
@@ -47,7 +56,11 @@ def one(a):
     w = {k: x.loc[:, w["close"].notna().any().values] for k, x in w.items()}
     codes = w["close"].columns
     f = {k: x.iloc[s].reindex(columns=codes) for k, x in G["fund"].items()}
-    qfq = w["close"] / fac.reindex(codes).values
+    now, fac = fac.reindex(codes), G["ft"].iloc[t].reindex(codes).astype(float)
+    qfq = w["close"] / fac.values
+    w["volume"] = w["volume"] * (fac / now).values                                    # 成交量也换成当天的股数口径
+    sh = pd.DataFrame({"code": codes, "total_shares": G["tot"].iloc[t].reindex(codes).values})
+    store.read_meta = lambda k: sh if k == "shares" else META(k)
     seen = fin[fin["avail"] <= day].drop(columns="avail")
     fundpanel._read = lambda name: seen if name == "fin_q" else pd.DataFrame()       # 那一天能看到的财报
     names = pd.Series(np.where(st[t], "ST", ""), index=w0["close"].columns).reindex(codes)
@@ -77,13 +90,14 @@ def run(n=8, seed=1):
     ix.index = pd.to_datetime(ix.index)
     T = pd.read_pickle(DIR / "full" / "tiers.pkl")
     assert list(x["w"]["close"].columns) == list(T["codes"])
-    G.update(w=x["w"], fac=x["fac"], fund=x["fund"], fin=fin, T=T, st=pd.read_pickle(DIR / "full" / "st.pkl"), idx=ix,
+    G.update(w=x["w"], fac=x["fac"], ft=x["ft"], tot=x["tot"], fund=x["fund"], fin=fin, T=T, st=pd.read_pickle(DIR / "full" / "st.pkl"), idx=ix,
              ind=store.read_meta("industry").drop_duplicates("code").set_index("code")["industry"], cfg=yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8")))
     rng = np.random.default_rng(seed)
     js = [t for t, v in T["JS"].items() if len(v)]
-    quiet = [t for t in range(T["s0"], len(T["dates"])) if t not in T["DL"]]
+    c0 = T["dates"].searchsorted(pd.Timestamp("2020-08-24"))                          # 独立思考只比创业板改成 20% 涨跌停以后的：实盘程序按现在的涨跌停数家数
+    quiet = [t for t in range(c0, len(T["dates"])) if t not in T["DL"]]
     pick = lambda q, k: [int(v) for v in rng.choice(q, size=min(k, len(q)), replace=False)]  # noqa: E731
-    jobs = [("JS", t) for t in pick(js, n)] + [("AN", t) for t in pick(T["wk"][:-1], n)] + [("SP", t) for t in pick(T["wk"][:-1], n)] + [("DL", t) for t in pick(sorted(T["DL"]), n)] + [("DL", t) for t in pick(quiet, max(1, n // 4))]
+    jobs = [("JS", t) for t in pick(js, n)] + [("AN", t) for t in pick(T["wk"][:-1], n)] + [("SP", t) for t in pick(T["wk"][:-1], n)] + [("DL", t) for t in pick([t for t in sorted(T["DL"]) if t >= c0], n)] + [("DL", t) for t in pick(quiet, max(1, n // 4))]
     print(f"数据 {time.time() - t0:.0f}s，对照 {len(jobs)} 个日子", flush=True)
     with mp.get_context("fork").Pool(4) as p:
         R = p.map(one, jobs, chunksize=1)

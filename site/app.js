@@ -113,6 +113,7 @@
     renderSignals();
     initAll();
     renderHold();
+    $$("[data-perf]").forEach((x) => { x.innerHTML = perfText(x.dataset.perf); });
     renderAnchor();
     renderJS();
     renderDuli();
@@ -121,12 +122,18 @@
   }
 
   // ---------------------------------------------------------------- 选股策略：卡片 + 待执行的单子
-  // 回测数字换方案时一起改（来源 reports/backtest_main.md）。old：规则没见过的 2011–2016；mdd：两段里更大的回撤
   const STRAT = {
-    js: { book: "JS", name: "静水回踩", idea: "冷清、便宜的股票，缩量回调后放量站稳时买", ret: 0.153, old: 0.002, mdd: -0.527 },
-    duli: { book: "DL", name: "独立思考", idea: "平时空仓，大盘恐慌时买业绩改善、跌得多的", ret: 0.220, old: -0.008, mdd: -0.472 },
-    anchor: { book: "AN", name: "压舱石", idea: "长期持有换手率最低的 3 只，每 4 周检查一次", ret: 0.175, old: 0.005, mdd: -0.336 },
+    js: { book: "JS", name: "静水回踩", idea: "冷清、便宜的股票，缩量回调后放量站稳时买" },
+    duli: { book: "DL", name: "独立思考", idea: "平时空仓，大盘恐慌时买业绩改善、跌得多的" },
+    anchor: { book: "AN", name: "压舱石", idea: "长期持有换手率最低的 3 只，每 4 周检查一次" },
   };
+  /** 一种做法在几段时间里的回测。数字都从 backtest_main.json 读，不在网页里手写，重算以后不会对不上 */
+  const SPANS = [["pre", "2007–2010"], ["old", "2011–2016"], ["now", "2017 至今"]];
+  function perf(name) {
+    const r = BM && BM.oos && BM.oos.rows.find((x) => x.name === name);
+    return r ? SPANS.map(([k, t]) => ({ k, t, ...(k === "old" ? { cagr: r.cagr, mdd: r.mdd } : r[k] || {}) })).filter((x) => isNum(x.cagr)) : [];
+  }
+  const perfText = (name) => { const p = perf(name); return p.length ? "回测（扣了成本，算上后来退市的股票）：" + p.map((x) => `${x.t} 年化 <b>${pct(x.cagr, 1)}</b>，最大回撤 ${pct(x.mdd, 0)}`).join("；") + "。" : ""; };
   const bookOf = (k) => ((D.paper && D.paper.books) || []).find((b) => b.key === k);
   function stateOf(k) {            // [大字, 小字, 是否需要操作]
     if (k === "js") {
@@ -153,7 +160,7 @@
         <span class="card-idea">${m.idea}</span>
         <span class="card-state${act ? " act" : ""}">${big}</span>
         <span class="card-sub">${small}</span>
-        <span class="card-nums"><span title="规则就是用这段数据挑的">年化·2017 起 <b>${pct(m.ret, 1)}</b></span><span title="规则没见过的年份">2011–2016 <b>${pct(m.old, 1)}</b></span><span>最大回撤 <b>${pct(m.mdd, 0)}</b></span>` +
+        <span class="card-nums">${perf(m.name).map((x) => `<span title="${x.k === "now" ? "年化。规则就是用这段数据挑的" : "年化。规则没见过的年份"}">${x.t} <b>${pct(x.cagr, 1)}</b></span>`).join("")}<span title="几段里最大的一次">最大回撤 <b>${pct(Math.min(...perf(m.name).map((x) => x.mdd)), 0)}</b></span>` +
         `<span>纸上收益 <b class="${b ? updn(b.ret) : ""}">${b ? pct(b.ret, 2) : "-"}</b></span></span></button>`;
     }).join("");
     $$("#st-cards .card").forEach((c) => { c.onclick = () => switchTab(c.dataset.tab); });
@@ -230,10 +237,10 @@
   const PDOT = { M2: true };       // 用点线的账户：两策略组合和三策略组合同色，靠点线区分
   const COMBO = { MX: ["三策略组合", ["JS", "DL", "AN"]], M2: ["两策略组合", ["DL", "AN"]] };       // 和 config 的 paper.combos 一致
   const isTop = (b) => b.source === "combo" || b.source === "simple";       // 默认就列出来的：两个组合 + 简单做法；其余勾选后才显示
-  const COMBO_BT = {
-    SP: '用来对照：不挑买点、不挑参数，只买波动小、换手低、市净率低的。回测 2017 年至今年化 +7.9%，最大回撤 −23%；规则没见过的 2011–2016 年，年化 +9.9%，最大回撤 −34%。<b>两段差不多，是目前最靠得住的一个</b>，但涨得慢，2015 年之后有过约 8 年没创新高；而且常有一半左右是银行股。',
-    MX: '回测（2017 年至今）：年化 +18.2%，最大回撤 −14%。但规则就是用这段数据挑的；放到没见过的 2011–2016 年，<b>年化只有 +1.4%，最大回撤 −43%</b>。以后多半落在两者之间，只用亏一半也不影响生活的钱。详见“研究”里的“读书”。',
-    M2: '三策略组合去掉静水回踩，2026-12-23 加进来并排比较，2027-06-22 冻结期结束时再决定用哪个。回测（2017 年至今）：年化 +19.1%，最大回撤 −16%；放到没见过的 2011–2016 年，年化 +1.9%，最大回撤 −38%。两段都和三策略组合差不多。',
+  const COMBO_BT = {            // [数字前面的话, 回测里的名字, 数字后面的话]
+    SP: ["用来对照：不挑买点、不挑参数，只买波动小、换手低、市净率低的。", "简单做法", "几段差不多，涨得慢，2015 年之后有过约 8 年没创新高；而且常有一半左右是银行股。"],
+    MX: ["", "三策略组合", "规则就是用 2017 年以后的数据挑的，没见过的年份才是真成绩。只用亏一半也不影响生活的钱。详见“研究”里的“读书”。"],
+    M2: ["三策略组合去掉静水回踩，2026-12-23 加进来并排比较，2027-06-22 冻结期结束时再决定用哪个。", "两策略组合", ""],
   };
   function renderPaper() {
     if (paperDone) return;
@@ -469,7 +476,8 @@
     $("#pp-combo").hidden = !combo && !sq;
     $("#pp-combo-bt").hidden = b.group !== "big";
     $("#pp-combo-t").hidden = $("#pp-parts-box").hidden = !combo;
-    $("#pp-combo-bt").innerHTML = COMBO_BT[base(b.key)] || "";
+    const cb = COMBO_BT[base(b.key)];
+    $("#pp-combo-bt").innerHTML = cb ? `${cb[0]}${perfText(cb[1])}${cb[2]}` : "";
     if (combo) { $("#pp-combo-t").textContent = b.parts.length === 2 ? "两份资金" : "三份资金"; }
     if (combo) table($("#pp-parts"), [{ k: "name", t: "策略", left: true }, { k: "equity", t: "资金", f: (r) => money(r.equity) },
       { k: "weight", t: "占比", f: (r) => pct(r.weight, 1, false) }, { k: "ret", t: "收益", f: (r) => pct(r.ret), cls: (r) => updn(r.ret) },
@@ -1266,6 +1274,7 @@
     $$(".oos").forEach((t) => {
       t._sort = null;
       table(t, [{ k: "name", t: "做法", left: true },
+        ...(O.period_pre ? [{ k: "pc", t: "2007–2010", tip: "年化", f: (x) => pct(x.pre.cagr, 1), sv: (x) => x.pre.cagr, cls: (x) => updn(x.pre.cagr) }, { k: "pm", t: "回撤", tip: "最大回撤", f: (x) => pct(x.pre.mdd, 0), sv: (x) => x.pre.mdd }] : []),
         { k: "cagr", t: "2011–2016", tip: "年化", f: (x) => pct(x.cagr, 1), cls: (x) => updn(x.cagr) }, { k: "mdd", t: "回撤", tip: "最大回撤", f: (x) => pct(x.mdd, 0) },
         { k: "nc", t: "2017 至今", tip: "年化", f: (x) => pct(x.now.cagr, 1), sv: (x) => x.now.cagr, cls: (x) => updn(x.now.cagr) }, { k: "nm", t: "回撤", tip: "最大回撤", f: (x) => pct(x.now.mdd, 0), sv: (x) => x.now.mdd }], O.rows);
     });

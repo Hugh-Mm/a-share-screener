@@ -232,6 +232,19 @@ if __name__ == "__main__":
             return pd.read_parquet(t / "bonus" / f"{c}.parquet")
         pull(k, pre_codes(False) + pre_codes(True), fb, 3)
     elif k == "pre_equity":
-        pull(k, pre_codes(False) + pre_codes(True), f_pre_equity, 3)
+        pull(k, sorted(set(old_codes()) | set(dead_codes())), f_pre_equity, 3)          # 2015 年以前没有解禁日历，也从这里推
     elif k == "pre_dead":
         pull(k, pre_codes(True), f_pre_dead, 1)
+    elif k == "pre_raw2":            # 同花顺限流时，腾讯从名单末尾往前帮忙下载同样的不复权日线
+        def fr(c):
+            f = DIR / "pre_raw" / f"{c}.parquet"
+            return pd.read_parquet(f) if f.exists() else f_pre_dead(c)
+        pull("pre_raw", pre_codes(False)[::-1], fr, 1)
+    elif k == "pre_hfq":             # 配过股的（除权参考价只能从后复权里看出来）
+        q = []
+        for c in pre_codes(False):
+            f = DIR / "pre_equity" / f"{c}.parquet"
+            e = pd.read_parquet(f) if f.exists() else pd.DataFrame(columns=["why", "date"])
+            if (e["why"].str.contains("配股") & (e["date"] >= "2005-06-01") & (e["date"] <= "2011-03-31")).any():
+                q.append(c)
+        pull(k, q, lambda c: sources.ths_kline(f"hs_{c[2:]}", "02", PRE0).query("date <= @PRE1"), 3)

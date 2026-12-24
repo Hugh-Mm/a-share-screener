@@ -1,9 +1,9 @@
 """三个策略的规则原样不动，拿"没见过的数据"再考一次。只研究，不改规则。
 
     python scripts/oos_fetch.py ...                 # 先下载（见该文件）
-    python scripts/oos_test.py build old|full       # old：2010-03 ~ 2016-12，含当时在市、后来退市的；full：2016 年至今，现有数据加上退市股
-    python scripts/oos_test.py prep old|full
-    python scripts/oos_test.py run old|full [active|names|nost]
+    python scripts/oos_test.py build pre|old|full   # pre：2005-06 ~ 2010-12，从 2007 年起算；old：2010-03 ~ 2016-12，从 2011 年起算；full：2016 年至今，从 2017 年起算。都含后来退市的
+    python scripts/oos_test.py prep pre|old|full
+    python scripts/oos_test.py run pre|old|full [active|names|nost]
     python scripts/oos_test.py publish              # 写 reports/backtest_main.json（网页"回测"页用）
 规则是用 2017 年以后的数据挑出来的，所以 2011–2016 是真正的样本外：里面有 2011 熊市、2013 钱荒、2015 股灾、2016 熔断。
 和正式回测的差别：
@@ -12,7 +12,9 @@
   换成更接近真实收盘的算法重跑，各策略年化最多差 0.24 个点，结论不变，所以没有改（2026-12-24）
   退市股最后一天收盘后，还没卖掉的按最后价格卖出
   ST：不用现在的名字（那是偷看未来），改成从价格推断——近 120 天没有一天涨跌超过 5.3%，且至少 3 天正好收在 5% 的涨跌停价上
-  老年份的总市值用当时财报里的股本，不用现在的股本倒推
+  总市值用当时财报里的股本，不用现在的股本倒推（2026-12-24 起 2017 年以后那段也这样算）
+  解禁：新浪的日历从 2015 年开始，更早的由同花顺股本变动表推出来（2015–2017 年核对过：98% 对得上，股数之比 1.00）
+  pre：同花顺不复权日线 + 分红送转记录算真实涨跌；股权分置改革那天按流通股东多拿到的股数补回；流通股本来自股本变动表。2010-03 以后和新浪官方数据核对过
 """
 from __future__ import annotations
 
@@ -32,7 +34,8 @@ from screener import fundpanel, store
 
 REAL = store.DATA
 np.seterr(all="ignore")
-E0 = pd.Timestamp("2016-12-31")
+SPAN = {"pre": ("2005-06-01", "2010-12-31", "2007-01-01"), "old": ("2010-03-01", "2016-12-31", "2011-01-01"), "full": ("2016-01-04", "2099-01-01", "2017-01-01")}      # 数据起止、开始算成绩的日子
+HALVES = {"pre": (("2007-01-01", "2008-12-31"), ("2009-01-01", "2010-12-31")), "old": (("2011-01-01", "2013-12-31"), ("2014-01-01", "2016-12-31"))}
 
 
 def one_stock(c, dead, a, b):
@@ -71,6 +74,70 @@ def one_stock(c, dead, a, b):
     return o, pd.Series(r.px.values, index=r.index), pd.Series(fac, index=r.index), fs, fin
 
 
+def equity_table(c):
+    """股本变动表，从早到晚：date、why、total_a、float_a（流通 A 股，缺的沿用上一条）。没有返回 None。"""
+    f = DIR / "pre_equity" / f"{c}.parquet"
+    if not f.exists():
+        return None
+    e = pd.read_parquet(f).iloc[::-1]
+    e["date"] = pd.to_datetime(e["date"])
+    e = e.sort_values("date", kind="stable").reset_index(drop=True)
+    e["float_a"] = e["float_a"].ffill()
+    return e[e["float_a"] > 0]
+
+
+def early_unlocks(codes, before="2015-01-01"):
+    """2015 年以前的解禁：股本变动表里因为"受限 / 限售 / 配售股份上市"多出来的流通股。"""
+    o = []
+    for c in codes:
+        e = equity_table(c)
+        if e is None or len(e) < 2:
+            continue
+        add = e["float_a"].diff()
+        m = e["why"].str.contains("股份上市|限售|配售") & ~e["why"].str.startswith("A股上市") & (add > 0) & (e["date"] < before)
+        o.append(pd.DataFrame({"code": c, "date": e["date"][m], "shares": add[m], "mv": np.nan, "ann_date": e["date"][m] - pd.Timedelta(days=365)}))
+    return pd.concat(o, ignore_index=True)
+
+
+def one_pre(c, dead, a, b):
+    """2005–2010 年的一只股票，返回的东西和 one_stock 一样。"""
+    import fix_adjust
+    f, e = DIR / ("pre_dead" if dead else "pre_raw") / f"{c}.parquet", equity_table(c)
+    if not f.exists() or e is None:
+        return None
+    t = pd.read_parquet(f)
+    t["date"] = pd.to_datetime(t["date"])
+    t = t[(t.close > 0) & (t.volume > 0) & (t.date >= a) & (t.date <= b)].drop_duplicates("date").sort_values("date").set_index("date")
+    if len(t) < 30:
+        return None
+    R, d = t.close.values.astype(float), pd.DatetimeIndex(t.index)
+    bonus = pd.read_parquet(DIR / "pre_bonus" / f"{c}.parquet")
+    h = DIR / "pre_hfq" / f"{c}.parquet"                             # 只有配过股的才下载：配股那天的除权用它
+    H = pd.read_parquet(h).drop_duplicates("date").set_index("date").close.reindex(d).values if h.exists() else None
+    r, ev, bad = fix_adjust.true_returns(d, R, np.full(len(R), .10), bonus, H)
+    fix = []
+    for i in np.flatnonzero(e["why"].str.contains("股权分置") & ~e["why"].str.contains("受限")):       # 股权分置改革：流通股东白拿的股份，当天不设涨跌停，也没有除权参考价
+        if i == 0:
+            continue
+        k, t0 = e["float_a"].iloc[i] / e["float_a"].iloc[i - 1], int(d.searchsorted(e["date"].iloc[i]))
+        if 0 < t0 < len(d) and (d[t0] - e["date"].iloc[i]).days <= 10 and 1.02 < k < 3:
+            q = bonus[(bonus.ex_date - d[t0]).abs() <= pd.Timedelta(days=3)].q.sum() if len(bonus) else 0.0
+            raw = r[t0]
+            r[t0] = (1 + r[t0]) * max(k / (1 + q), 1.0) - 1
+            fix.append((c, d[t0], k, q, raw, r[t0]))
+    P = R[0] * np.cumprod(1 + r)
+    fac = P / R
+    o = pd.DataFrame({"date": d, "code": c, **{x: t[x].values * fac for x in ("open", "high", "low")}, "close": P, "volume": t.volume.values})
+    fs = pd.Series(e["float_a"].values, index=e["date"]).groupby(level=0).last()
+    fs = fs.reindex(fs.index.union(d)).ffill().bfill().reindex(d)
+    g = DIR / "fin" / f"{c}.parquet"
+    PRE_LOG.append((c, int(ev.sum()), [(d[i], float(r[i])) for i in np.flatnonzero(bad) if all(d[i] != x[1] for x in fix)], fix))
+    return o, pd.Series(R, index=d), pd.Series(fac, index=d), fs, pd.read_parquet(g).assign(code=c) if g.exists() else None
+
+
+PRE_LOG = []
+
+
 def steps(x, tol):
     m = x.rolling(9, center=True, min_periods=3).median().dropna()
     out, last = {}, None
@@ -83,15 +150,15 @@ def steps(x, tol):
 
 def build(kind):
     t0 = time.time()
-    a, b = (pd.Timestamp("2010-03-01"), E0) if kind == "old" else (pd.Timestamp("2016-01-04"), pd.Timestamp("2099-01-01"))
+    a, b = (pd.Timestamp(x) for x in SPAN[kind][:2])
     out = DIR / kind
     shutil.rmtree(out, ignore_errors=True)
     for x in ("daily", "meta", "fundamentals"):
         (out / x).mkdir(parents=True)
     dead = [c for c in dead_codes() if c not in ("sh688688",)]
-    todo = [(c, True) for c in dead] + ([(c, False) for c in old_codes()] if kind == "old" else [])
+    todo = [(c, True) for c in dead] + ([(c, False) for c in old_codes()] if kind != "full" else [])
     with ThreadPoolExecutor(4) as ex:
-        R = [x for x in ex.map(lambda q: one_stock(*q, a, b), todo) if x is not None]
+        R = [x for x in ex.map(lambda q: (one_pre if kind == "pre" else one_stock)(*q, a, b), todo) if x is not None]
     print(f"{kind}：{len(todo)} 只里有数据的 {len(R)}，{time.time() - t0:.0f}s", flush=True)
     day = pd.concat([x[0] for x in R], ignore_index=True)
     cap, hist, fac_end, sh, fin, scale, px_end = [], [], {}, [], [], [], {}
@@ -112,14 +179,14 @@ def build(kind):
                 tot = float(q.cap.iloc[-1])
                 f_p = fac.reindex(fac.index.union(q.period)).ffill().bfill().reindex(q.period).values
                 scale.append(pd.DataFrame({"code": c, "when": q.period.values, "v": tot * f_p / (fac_end[c] * q.cap.values)}))
-            fin.append(fi[fi.period >= "2006-01-01"])
+            fin.append(fi[fi.period >= ("2003-01-01" if kind == "pre" else "2006-01-01")])
         sh.append((c, fl, tot))
     M = {"shares": pd.DataFrame(sh, columns=["code", "float_shares", "total_shares"]),
          "factors": pd.DataFrame({"code": list(fac_end), "factor": list(fac_end.values()), "raw_close": [px_end[c] for c in fac_end], "last_date": ""}),
          "shares_hist": pd.DataFrame(hist, columns=["code", "date", "kind", "value"]), "universe": pd.DataFrame({"code": list(fac_end), "name": ""})}
     fin = pd.concat(fin, ignore_index=True)
     ind_ = pd.read_parquet(REAL / "meta" / "industry.parquet")
-    if kind == "old":
+    if kind != "full":
         ix = pd.read_parquet(DIR / "hs300.parquet")
         ix = ix[(ix.date >= a) & (ix.date <= b)]
     else:
@@ -131,12 +198,12 @@ def build(kind):
             M[k] = pd.concat([x, M[k][~M[k].code.isin(set(x.code))]], ignore_index=True)
         f0 = pd.read_parquet(REAL / "fundamentals" / "fin_q.parquet")
         fin = pd.concat([f0, fin[~fin.code.isin(set(f0.code))][f0.columns]], ignore_index=True)
-        scale = []
+        scale += live_scale(M)
         have = pd.read_parquet(REAL / "daily" / "2017.parquet", columns=["code"]).code.unique()
         day = day[~day.code.isin(set(have))]
         pd.concat([pd.read_parquet(p) for p in sorted((REAL / "daily").glob("*.parquet"))] + [pd.read_parquet(p) for p in sorted((REAL / "daily" / "2026").glob("*.parquet"))] + [day], ignore_index=True)[store.COLS].to_parquet(out / "daily" / "2016.parquet", index=False)
-    if kind == "old":
-        day[store.COLS].to_parquet(out / "daily" / "2010.parquet", index=False)
+    if kind != "full":
+        day[store.COLS].to_parquet(out / "daily" / f"{a.year}.parquet", index=False)
     pd.concat(scale).to_parquet(out / "scale.parquet") if scale else None
     for k, x in M.items():
         if "last_date" in x:
@@ -149,7 +216,32 @@ def build(kind):
     fin.drop(columns=[x for x in ("cap",) if x in fin]).to_parquet(out / "fundamentals" / "fin_q.parquet", index=False)
     for k in ("unlock", "forecast", "holders", "pledge"):
         shutil.copy(REAL / "fundamentals" / f"{k}.parquet", out / "fundamentals" / f"{k}.parquet")
+    if kind != "full":
+        f = out / "fundamentals" / "unlock.parquet"
+        u, x = pd.read_parquet(f), early_unlocks(sorted(fac_end))
+        pd.concat([x.astype({c: u[c].dtype for c in u if c in x}), u], ignore_index=True)[list(u.columns)].to_parquet(f, index=False)
+        print(f"补上 2015 年以前的解禁 {len(x)} 次")
     print(f"日线 {len(day)} 行，{day.code.nunique()} 只；财报 {len(fin)} 行；{time.time() - t0:.0f}s")
+
+
+def live_scale(M):
+    """现在还在市的：每个报告期"按当时股本算的总市值"和"按现在股本倒推的"差多少倍。股本单位各家不同（面值不都是 1 元），所以只用它的相对变化。"""
+    f0 = M["factors"].set_index("code")["factor"]
+    dead, out = set(dead_codes()), []
+    fs = [p for k in ("fin", "cap") for p in sorted((DIR / k).glob("*.parquet")) if p.stem in f0.index and p.stem not in dead]
+    cap = pd.concat([pd.read_parquet(p, columns=["period", "cap"]).assign(code=p.stem) for p in fs], ignore_index=True).dropna()
+    cap = cap[(cap.cap > 0) & (cap.period >= "2014-01-01")].sort_values(["code", "period"])
+    when = pd.DatetimeIndex(sorted(cap.period.unique()))
+    F = pd.concat([M["shares_hist"].assign(date=pd.to_datetime(M["shares_hist"]["date"]))]).query("kind == 'factor'")
+    w = F.pivot(index="date", columns="code", values="value").sort_index()
+    w = w.reindex(w.index.union(when)).ffill().bfill().reindex(when)
+    cap["f"] = w.stack().reindex(pd.MultiIndex.from_arrays([cap.period, cap.code])).values
+    last = cap.groupby("code")[["cap", "f"]].transform("last")
+    cap["v"] = last.cap * cap.f / (last.f * cap.cap)
+    x = cap[np.isfinite(cap.v) & (cap.v > 0)]
+    print(f"总市值修正：{x.code.nunique()} 只；修正幅度超过 10% 的报告期占 {((x.v - 1).abs() > .1).mean():.0%}，中位 {x.v.median():.3f}")
+    out.append(x.rename(columns={"period": "when"})[["code", "when", "v"]])
+    return out
 
 
 def point(kind):
@@ -157,8 +249,8 @@ def point(kind):
     d = DIR / kind
     store.DATA, store.DAILY, store.META, fundpanel.FUND = d, d / "daily", d / "meta", d / "fundamentals"
     ld = store.load_daily
-    store.load_daily = lambda start="2010-01-01", **k: ld("2010-01-01", **k)
-    sa.START = "2011-01-01" if kind == "old" else "2017-01-01"
+    store.load_daily = lambda start="", **k: ld("2005-01-01", **k)
+    sa.START = SPAN[kind][2]
     bm.BASE = d
     f = d / "scale.parquet"
     if f.exists():                                                   # 总市值按当时的股本修正（代码里用的是"现在的股本"）
@@ -168,7 +260,7 @@ def point(kind):
 
         def asof(df, col, dates, codes, when="avail"):
             o = old(df, col, dates, codes, when)
-            if col not in ("yoy", "equity"):
+            if col not in ("yoy", "equity", "ttm"):
                 return o
             dates = pd.DatetimeIndex(dates)
             k = w.copy()
@@ -219,7 +311,7 @@ def prep(kind):
             A[i + 1:e, j] = A[i, j] if np.isfinite(A[i, j]) else K["D"]["C"][i, j]
         S["H"][i + 1:e, j] *= 1.001                                  # 不当成一字板
         S["T"][i + 1:e, j] = True
-    if kind == "old":
+    if kind != "full":
         K["D"]["lim"] = np.full(m, .10)
     pd.to_pickle(st, DIR / kind / "st.pkl")
     pd.to_pickle(K, bg.CACHE)
@@ -239,9 +331,8 @@ def run(kind, use_st=True, only=None):
 def patch(kind, use_st=True, only=None):
     """换成这份数据，并在读缓存时套上"当时能不能买"的条件（book_test.py 也用）。"""
     point(kind)
-    tr = ("2011-01-01", "2013-12-31"), ("2014-01-01", "2016-12-31")
-    if kind == "old":
-        sa.TRAIN, sa.VALID = tr
+    if kind in HALVES:
+        sa.TRAIN, sa.VALID = HALVES[kind]
     rp = pd.read_pickle
     st = rp(DIR / kind / "st.pkl")
     ok = None
@@ -294,19 +385,19 @@ def report(kind, use_st, only, t0, d, js, an, jc, ac):
 
 
 def publish():
-    """用修正后的数据重算 reports/backtest_main.json / .md，并附上 2011–2016 样本外的结果。先跑过 run old、run full。"""
+    """用修正后的数据重算 reports/backtest_main.json / .md，并附上没见过的年份（2007–2010、2011–2016）的结果。三段都要先跑过 run 和 oos_simple.py。"""
     patch("full")
-    o = json.loads((DIR / "old" / "res.json").read_text())
-    x = pd.read_pickle(DIR / "old" / "curves.pkl")
-    now = json.loads((DIR / "full" / "res.json").read_text())
     ks = ("cagr", "train", "valid", "mdd", "sharpe")
-    rows = [{"name": n, "yearly": v["yearly"], **{k: v["summary"][k] for k in ks}, "now": {k: now[n]["summary"][k] for k in ks}} for n, v in o.items()]
-    z = {}
-    for kind in ("old", "full"):                                     # 简单做法（oos_simple.py）：三因子排名拿 20 只，4 个起始周取平均
-        q = pd.read_pickle(DIR / kind / "simple_stats.pkl")
-        z[kind] = {k: float(q[k]) for k in ks}
-    rows.insert(-1, {"name": "简单做法", "yearly": None, **z["old"], "now": z["full"]})
-    bm.OOS = {"period": [str(x["d"][0].date()), str(x["d"][-1].date())], "rows": rows}
+    R, per = {}, {}
+    for kind in SPAN:
+        R[kind] = {n: {k: v["summary"][k] for k in ks} | {"yearly": v["yearly"]} for n, v in json.loads((DIR / kind / "res.json").read_text()).items()}
+        q = pd.read_pickle(DIR / kind / "simple_stats.pkl")          # 简单做法（oos_simple.py）：三因子排名拿 20 只，4 个起始周取平均
+        R[kind]["简单做法"] = {k: float(q[k]) for k in ks} | {"yearly": None}
+        d = pd.read_pickle(DIR / kind / "curves.pkl")["d"]
+        per[kind] = [str(d[0].date()), str(d[-1].date())]
+    cut = lambda z: {k: z[k] for k in ks}  # noqa: E731
+    names = [n for n in R["old"] if n not in ("简单做法", "沪深300")] + ["简单做法", "沪深300"]
+    bm.OOS = {"period": per["old"], "period_pre": per["pre"], "rows": [{"name": n, **R["old"][n], "pre": R["pre"][n], "now": cut(R["full"][n])} for n in names]}
     bm.main()
 
 
