@@ -814,8 +814,8 @@
     const s = byCode.get(code) || { code };
     $("#drawer").hidden = false;
     $("#d-title").textContent = `${s.name || ""} ${code}`;
-    $("#d-sub").textContent = s.industry ? `${s.industry} · 行业排名 ${pct(s.ind_rank, 0, false)}` : "";
-    const kv = s.price ? [
+    $("#d-sub").textContent = s.industry ? s.industry + (s.halt ? "" : ` · 行业排名 ${pct(s.ind_rank, 0, false)}`) : "";
+    const kv = s.halt ? [["停牌前收盘", num(s.price)], ["状态", "今天停牌，没有成交"]] : s.price ? [
       ["现价", `<span class="${updn(s.chg)}">${num(s.price)} (${pct(s.chg)})</span>`], ["日RSI", num(s.rsi, 0)],
       ["周RSI", num(s.wrsi, 0)], ["MACD", s.macd], ["周线趋势", s.trend ? "向上" : "否"],
       ["距20周线", pct(s.ma_dist, 1)], ["20周均线", num(s.ma_w)], ["ATR(14)", num(s.atr)],
@@ -827,7 +827,7 @@
       ["风险", s.excl ? `<span class="warn">⚠ ${esc(s.excl)}</span>` : "无"],
     ] : [];
     $("#d-kv").innerHTML = kv.map(([k, v]) => `<div><span>${k}</span>${v}</div>`).join("");
-    $("#d-score").innerHTML = !s.price ? "" : !isNum(s.score) ? '<p class="sub">总分：没通过基础过滤（ST、成交太少、快要大额解禁、今天涨停等），不打分。</p>'
+    $("#d-score").innerHTML = !s.price || s.halt ? "" : !isNum(s.score) ? '<p class="sub">总分：没通过基础过滤（ST、成交太少、快要大额解禁、今天涨停等），不打分。</p>'
       : `<div class="sc-t"><b>总分 ${s.score}</b><span class="sub">${s.score >= 60 ? "偏高" : s.score < 40 ? "偏低，历史上这类股票平均跑输" : "中间"} · 不是买入信号；策略选中的股票不用看它</span></div>` +
         s.parts.map((x, i) => `<div class="sc-r" title="${PARTS[i][1]}"><span>${PARTS[i][0]}</span><i><u style="width:${x * 5}%"></u></i><b>${x}</b></div>`).join("");
     dCharts.forEach((c) => c.remove());
