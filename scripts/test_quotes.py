@@ -28,6 +28,36 @@ sources._get, sources.time = fake, SimpleNamespace(sleep=lambda s: None)
 q = sources.quotes(codes)
 assert len(q) == 299 and q["code"].is_unique and codes[7] not in set(q["code"]), len(q)
 
+# 股票列表：某一页偶尔是空的 → 重取；一直是空的 → 报错，不拿残缺的列表用
+import json  # noqa: E402
+
+allc, hits = [f"sz{i:06d}" for i in range(1, 251)], {}
+
+
+def fake_list(bad):
+    def g(url, **_):
+        if "StockCount" in url:
+            return SimpleNamespace(text='"250"')
+        p = int(url.split("page=")[1].split("&")[0])
+        hits[p] = hits.get(p, 0) + 1
+        return SimpleNamespace(text=json.dumps([] if p == 2 and hits[p] <= bad else [{"symbol": c, "name": c} for c in allc[(p - 1) * 100: p * 100]]))
+    return g
+
+
+sources._get = fake_list(2)
+assert len(sources.universe()) == 250 and hits[2] == 3
+hits.clear()
+sources._get = fake_list(99)
+try:
+    sources.universe()
+    raise SystemExit("漏页没有报错")
+except RuntimeError as e:
+    assert "第 2/3 页" in str(e)
+old, new = pd.DataFrame({"code": allc, "name": "旧"}), pd.DataFrame({"code": allc[:100] + allc[200:] + ["sz301999"], "name": "新"})
+m = sources.merge_universe(old, new, allc[:199])                # allc[199] 没有行情（退市）：可以去掉
+assert len(m) == 250 and allc[199] not in set(m.code) and set(allc[100:199]) <= set(m.code) and "sz301999" in set(m.code)
+assert (m.set_index("code").name[allc[:100]] == "新").all()
+
 with tempfile.TemporaryDirectory() as tmp:
     store.DAILY = Path(tmp)
     day = pd.Timestamp("2026-12-23")

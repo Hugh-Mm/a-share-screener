@@ -143,7 +143,9 @@ def main() -> int:
     index_code = cfg["market"]["index"]
     show_codes = [x["quote"] for x in cfg["market"].get("show", []) if x["quote"] != index_code]
 
-    codes = sorted(set(uni["code"]) | set(hold_codes))
+    # 复权因子表里近一个月还有价格的也一起问：股票列表万一缺了，不至于连行情都不去取
+    lately = factors.loc[pd.to_datetime(factors["last_date"]) >= today - pd.Timedelta(days=45), "code"]
+    codes = sorted(set(uni["code"]) | set(lately) | set(hold_codes))
     q = sources.quotes(codes + [index_code] + show_codes)
     if q.empty:
         print("行情请求失败")
@@ -666,8 +668,8 @@ def main() -> int:
         upd = new_fac.set_index("code")
         fac_all = pd.concat([fac_all[~fac_all.index.isin(upd.index)], upd]).reset_index()
         store.write_meta("factors", fac_all)
+        live_ = bars["code"].unique()
         try:
-            live_ = bars["code"].unique()
             k_ = store.update_hist(today, upd["factor"].reindex(live_), qi["float_shares"].reindex(live_))
             print(f"历史股本表新增 {k_} 个台阶")
         except Exception as e:
@@ -681,7 +683,7 @@ def main() -> int:
         try:
             new_uni = sources.universe()
             if len(new_uni) > 0.9 * len(uni):
-                store.write_meta("universe", new_uni)
+                store.write_meta("universe", sources.merge_universe(uni, new_uni, live_))
                 missing = sorted(set(new_uni["code"]) - set(fac_all["code"]))
                 if missing:
                     print("补下载新股：", missing)
@@ -696,6 +698,7 @@ def main() -> int:
                 ind_new = sources.sw1_industries()
                 if len(ind_new) > 1000:
                     ind_new["updated"] = today
+                    ind_new = pd.concat([ind_new, industry[~industry["code"].isin(set(ind_new["code"]))]], ignore_index=True)      # 某个行业没取到时，沿用上次的分类
                     store.write_meta("industry", ind_new)
             except Exception as e:
                 print("行业更新失败：", e)

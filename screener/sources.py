@@ -102,7 +102,14 @@ def sina_node_members(node: str, page_size: int = 100) -> pd.DataFrame:
     for p in range(1, pages + 1):
         url = (SINA_API + f"Market_Center.getHQNodeData?page={p}&num={page_size}"
                f"&sort=symbol&asc=1&node={node}")
-        data = json.loads(_get(url).text or "[]")
+        want = page_size if p < pages else 1        # 除了最后一页，每页都该是满的；新浪偶尔回一个空页，状态码却正常
+        for k in range(4):
+            data = json.loads(_get(url).text or "[]") or []
+            if len(data) >= want:
+                break
+            time.sleep(1 + 2 * k)
+        else:
+            raise RuntimeError(f"新浪 {node} 第 {p}/{pages} 页只回了 {len(data)} 只")
         rows.extend({"code": d["symbol"], "name": d["name"]} for d in data)
         time.sleep(0.2)
     return pd.DataFrame(rows).drop_duplicates("code")
@@ -113,6 +120,14 @@ def universe() -> pd.DataFrame:
     df = sina_node_members("hs_a")
     df = df[df["code"].str[:2].isin(["sh", "sz"])]
     return df.reset_index(drop=True)
+
+
+def merge_universe(old: pd.DataFrame, new: pd.DataFrame, alive) -> pd.DataFrame:
+    """用新列表更新旧列表。新列表里没有、但今天还有行情的（alive）保留：列表漏了一页时，不会把那一页的股票弄丢。"""
+    keep = old[~old["code"].isin(set(new["code"])) & old["code"].isin(set(alive))]
+    if len(keep):
+        print(f"股票列表里少了 {len(keep)} 只今天还有行情的，保留：", keep["code"].tolist()[:10], flush=True)
+    return pd.concat([new, keep[new.columns]]).drop_duplicates("code").sort_values("code").reset_index(drop=True)
 
 
 def sw_members(level: int = 1) -> pd.DataFrame:
