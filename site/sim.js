@@ -76,7 +76,7 @@
       let cand;
       if (k === "AN") {
         const target = [...new Set(list)];
-        held.forEach((p, c) => { if (!target.includes(c) && !out.has(c)) b.sells.push({ code: c, reason: `调仓：换手率排名跌出前 ${o.keep_rank} 名`, kind: "调仓" }); });
+        if (target.length) held.forEach((p, c) => { if (!target.includes(c) && !out.has(c)) b.sells.push({ code: c, reason: `调仓：换手率排名跌出前 ${o.keep_rank} 名`, kind: "调仓" }); });
         cand = target.filter((c) => !held.has(c));
       } else if (r.keep_mult) {          // 简单做法：跌出前"只数 × 3"名才卖，空位按排名补；名单是空的就不买也不卖
         const keep = r.slots * r.keep_mult, zone = list.slice(0, keep);

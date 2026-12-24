@@ -316,6 +316,19 @@ def ths_kline(ths_code: str, fq: str, start: str = "2016-01-01") -> pd.DataFrame
     return df[["date", "open", "close", "high", "low", "volume"]].reset_index(drop=True)
 
 
+def ths_recent(ths_code: str, fq: str = "00") -> pd.DataFrame:
+    """同花顺最近 140 个交易日的日线（比 ths_kline 小得多、快得多）。成交量换算成"手"。"""
+    r = _get(f"https://d.10jqka.com.cn/v6/line/{ths_code}/{fq}/last.js", headers={"Referer": "http://stockpage.10jqka.com.cn/"}, retries=1, timeout=8)
+    s = r.text
+    x = [d.split(",")[:6] for d in (json.loads(s[s.index("(") + 1: s.rindex(")")]).get("data") or "").split(";") if d]
+    df = pd.DataFrame(x, columns=["date", "open", "high", "low", "close", "volume"])
+    df["date"] = pd.to_datetime(df["date"], format="%Y%m%d")
+    for c in ("open", "high", "low", "close", "volume"):
+        df[c] = pd.to_numeric(df[c], errors="coerce")
+    df["volume"] /= 100
+    return df.dropna(subset=["close"])[["date", "open", "close", "high", "low", "volume"]].reset_index(drop=True)
+
+
 def raw_history(code: str, n: int = 640, start: str = "", end: str = "") -> pd.DataFrame:
     """不复权日K线（指数也用这个）。"""
     return _kline(code, start, end, n, "")

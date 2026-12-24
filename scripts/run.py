@@ -164,6 +164,9 @@ def main() -> int:
             print("等待收盘行情…", flush=True)
             time.sleep(30)
             q = sources.quotes(codes + [index_code] + show_codes)
+        else:
+            print("等了 3 分钟，多数股票还没有收盘价：这次按盘中处理，不保存、不结算，留给下一次运行")
+            mode = "intraday"
     q_today = q[q["dt"].dt.normalize() == today]
     if len(q_today) < 0.5 * len(q):
         print(f"{today.date()} 不是交易日（行情日期不是今天），跳过")
@@ -214,6 +217,7 @@ def main() -> int:
     ind_map = industry.set_index("code")["industry"] if not industry.empty else pd.Series(dtype=str)
     ind_rank = strategy.industry_rank(ret20, ind_map)
 
+    broken = []                               # 收盘时哪些信号没算出来。有的话就不结算：宁可晚一会儿，也不能把"没算出来"当成"没有信号"
     # 基本面（实盘：已公布即用）与相对强度
     fcfg = cfg.get("fundamental", {})
     qfq = w["close"] / fac_now.reindex(w["close"].columns).values
@@ -223,6 +227,7 @@ def main() -> int:
         finfo = fundpanel.latest_info(cfg)
     except Exception as e:
         print("基本面数据读取失败：", e)
+        broken.append("基本面")
         fund, extras, finfo = {}, {}, pd.DataFrame()
     rsr = strategy.rs_rank(w["close"], cfg.get("strength", {}).get("rs_days", 120))
     res = strategy.compute(w, names=names, factor=fac_now, idx_close=idx_close, cfg=cfg, ind_rank=ind_rank,
@@ -299,6 +304,7 @@ def main() -> int:
         strat.update({k: (v["buy"], v["watch"]) for k, v in abc_out.items() if k in strat})
     except Exception as e:
         print("A/B/C 名单计算失败：", e)
+        broken.append("A/B/C")
         strat = {k: ([], []) for k in strat}
 
     # 扭亏名单：财报扭亏（基础过滤内）+ 业绩预告扭亏
@@ -478,6 +484,7 @@ def main() -> int:
         anchor_out = paper.clean(anchor_out)
     except Exception as e:
         print("压舱石计算失败：", e)
+        broken.append("压舱石")
 
     # ---- 静水回踩（因子池前 10% 里的回踩信号）
     js_out, js_buy, js_watch = None, [], []
@@ -494,6 +501,7 @@ def main() -> int:
         js_out = paper.clean(js_out)
     except Exception as e:
         print("静水回踩计算失败：", e)
+        broken.append("静水回踩")
 
     # ---- 简单做法（同一个因子池，不挑买点，每 4 周按排名换一次）
     sp = simple.load()
@@ -522,6 +530,7 @@ def main() -> int:
                      for c, r in dl["cand"].iterrows()]})
     except Exception as e:
         print("独立思考计算失败：", e)
+        broken.append("独立思考")
 
     # ---- 纸上交易：收盘结算，记录每个池子的盈亏
     paper_out = None
@@ -530,10 +539,30 @@ def main() -> int:
         day = f"{today:%Y-%m-%d}"
         ctx = {"close": w["close"], "idx": idx_close, "ind_map": ind_map, "names": names,
                "forecast": fundpanel._read("forecast"), "trade_days": w["close"].index}
-        if mode == "close" and not args.no_save:
-            paper.ensure_books(st, cfg, day, float(idx_close.iloc[-1]))
-            paper.settle(st, day, qi, fac_now, cfg, ctx)
+        if mode == "close" and not args.no_save and st.get("settled") != day:
             lists = {"jingshui": js_buy, "duli": dl_buy, **{k: [r["代码"] for r in rows] for k, (rows, _) in strat_rows.items()}}
+            if not anchor_lists.get("anchor") or not anchor_lists.get("simple"):
+                broken.append("压舱石或简单做法的名单是空的")
+            if iq.empty:
+                broken.append("沪深300 没有行情")
+            silent = set(lately) - set(q["code"])                    # 停牌的也会有回应，没回应才是真的没取到
+            if len(silent) > 20:              # 缺得多了，跌停家数、排名都会算错
+                broken.append(f"{len(silent)} 只股票没有取到行情")
+            need = paper.needed(st, lists, anchor_lists)
+            lost = sorted(need - set(q["code"]))
+            if lost:                          # 批量没取到的，单独再问一次
+                q2 = sources.quotes(lost)
+                if not q2.empty:
+                    qi = pd.concat([qi, q2.set_index("code")])
+                    lost = sorted(set(lost) - set(q2["code"]))
+            if lost:
+                broken.append(f"要用到的 {len(lost)} 只没有行情 {lost[:5]}")
+        if mode == "close" and not args.no_save and broken and st.get("settled") != day:
+            print("::error::这次不结算，等下一次运行：", "；".join(broken))
+        elif mode == "close" and not args.no_save and st.get("settled") != day:
+            paper.ensure_books(st, cfg, day, float(idx_close.iloc[-1]))
+            qi.loc[qi["dt"].dt.normalize() != today, "volume"] = 0       # 行情还是以前日期的：当天没有交易，不能按旧的开盘价成交
+            paper.settle(st, day, qi, fac_now, cfg, ctx)
             paper.remember(st, day, lists, anchor_lists)
             tape.append(day, lists, anchor_lists, qi, fac_now, names, w["close"].index, float(idx_close.iloc[-1]))
             paper.decide(st, day, lists, anchor_lists, qi, fac_now, cfg, ctx)

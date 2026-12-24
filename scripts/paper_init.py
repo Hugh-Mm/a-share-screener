@@ -37,6 +37,8 @@ def backfill_simple(day0: str) -> int:
     names = store.read_meta("universe").set_index("code")["name"].reindex(codes).fillna("")
     cur = store.read_meta("factors").set_index("code")["factor"].reindex(codes)
     F = store.hist_wide("factor", dates, codes).fillna(cur)
+    near = (F / cur - 1).abs() <= 0.0031                     # 历史台阶本身有 0.3% 的误差：和现在的因子差这么一点，就是没除权，用准的
+    F = F.where(~near, cur, axis=1)
     idx = store.read_meta("index").set_index("date")["close"].astype(float)
     idx.index = pd.to_datetime(idx.index)
     ind_map = store.read_meta("industry").drop_duplicates("code").set_index("code")["industry"]

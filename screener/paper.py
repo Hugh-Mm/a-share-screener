@@ -315,6 +315,14 @@ def remember(state: dict, day: str, lists: dict, anchor_lists: dict) -> None:
                          "AN": list(anchor_lists.get("anchor") or [])}
 
 
+def needed(state: dict, lists: dict, anchor_lists: dict) -> set:
+    """今天结算和下单必须有行情的股票：持仓、昨天定下的单子、今天的名单。缺一只，买单就会被当成停牌放弃。"""
+    out = {c for v in [*lists.values(), *anchor_lists.values()] for c in v}
+    for b in state["books"].values():
+        out |= {x["code"] for k in ("positions", "pending_buys", "pending_sells") for x in b[k]}
+    return out
+
+
 def plan_cfg(cfg: dict) -> dict:
     """网页"持仓"页要用的参数：本金分配在 paper.plan，卖法和成本直接取现行规则，避免两边不一致。"""
     P = cfg["paper"]
@@ -355,7 +363,7 @@ def decide(state: dict, day: str, lists: dict, anchor_lists: dict, qi: pd.DataFr
             tset = set(target)
             keep_rank = b.get("keep_rank") or cfg["anchor"]["keep_rank"]
             for c, p in held.items():
-                if c not in tset and c not in selling:
+                if tset and c not in tset and c not in selling:          # 名单是空的 = 没取到，不能当成"全部剔除"去清仓
                     book["pending_sells"].append({"code": c, "decided": day, "reason": "调仓：换手率排名跌出前 "
                                                   f"{keep_rank} 名", "kind": "调仓"})
             slots = b.get("slots") or cfg["anchor"]["hold"]

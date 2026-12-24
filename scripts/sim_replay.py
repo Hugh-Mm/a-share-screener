@@ -44,7 +44,7 @@ def main():
         lists = {"jingshui": pick(4) if i % 3 == 0 else [], "duli": pick(20) if i % 17 == 5 else [], **{k: pick(6) if strong else [] for k in "ABC"}}
         if i % 20 == 0 and i != 80:                                 # 简单做法：每 20 天换一次排名；第 80 天故意给空名单，检查不会清仓
             sp = [str(c) for c in np.random.default_rng(i // 40).permutation(live)[: 60 - i % 7]][(i // 20) % 2 * 9:]
-        al = {"anchor": list(an), "simple": [] if i == 80 else sp}
+        al = {"anchor": [] if i == 95 else list(an), "simple": [] if i == 80 else sp}              # 第 95 天压舱石名单取不到：不能清仓
         idx = float(ix[ix.index <= d].iloc[-1])
         ctx = {"close": w["close"].iloc[: t + 1], "idx": ix[ix.index <= d], "ind_map": ind, "names": names, "forecast": None, "trade_days": dates}
         paper.ensure_books(st, cfg, day, idx)
