@@ -93,10 +93,10 @@ def send(tag: str, body: str) -> None:
 
 def plan(state: dict, now: dt.datetime, traded: str | None) -> tuple[str, str] | None:
     """现在该发什么：(编号, 正文)；不用发返回 None。traded = 最近一次行情的日期。"""
-    today = f"{now:%Y-%m-%d}"
-    if state.get("decided") == today:
+    today, done = f"{now:%Y-%m-%d}", state.get("decided")
+    if done and done in (today, traded):            # 当天的；或者半夜、周末才补上结算的：之后还没开过盘，清单仍然有效
         body = daily(state)
-        return (f"list:{today}", body) if body else None
+        return (f"list:{done}", body) if body else None
     if traded == today and now.strftime("%H:%M") >= "16:30":
         return f"stale:{today}", f"今天（{today}）收盘的数据到现在还没更新，网页上还是 {state.get('decided')} 的清单。**先不要照旧清单买**，等更新后再看：{SITE}"
     return None
@@ -112,7 +112,7 @@ def main() -> int:
     if args.test:
         out = (f"test:{now:%Y%m%d%H%M}", f"测试提醒：能在手机上看到这条，就说明推送开好了。\n\n{daily(state) or '现在没有要做的事。'}")
     else:
-        out = plan(state, now, trade_date() if state.get("decided") != f"{now:%Y-%m-%d}" and now.strftime("%H:%M") >= "16:30" else None)
+        out = plan(state, now, trade_date() if state.get("decided") != f"{now:%Y-%m-%d}" else None)
     if not out:
         print("没有要提醒的事")
     elif args.dry:

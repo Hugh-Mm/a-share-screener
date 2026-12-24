@@ -29,6 +29,9 @@ assert notify.plan(busy, T("2026-12-24T10:40"), "2026-12-24") is None           
 assert notify.plan(busy, T("2026-12-24T16:40"), "2026-12-24")[0] == "stale:2026-12-24"          # 交易日没更新
 assert notify.plan(busy, T("2027-01-01T16:40"), "2026-12-31") is None                          # 节假日不误报
 assert notify.plan(busy, T("2026-12-24T16:40"), None) is None                                  # 行情日期取不到就不下结论
+assert notify.plan(busy, T("2026-12-24T00:30"), "2026-12-23") == (tag, body)                   # 半夜才补上结算：照发，编号和白天发的一样，不会重复
+assert notify.plan(busy, T("2026-12-24T09:20"), "2026-12-24") is None                          # 已经是新的一天了，不再发昨天的
+assert notify.plan(idle, T("2026-12-24T00:30"), "2026-12-23") is None
 
 calls, store = [], {"issues": [], "comments": []}
 

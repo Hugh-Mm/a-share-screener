@@ -1,7 +1,8 @@
 """每小时运行一次：拉实时行情 → 计算指标 → 选股 + 检查持仓 → 写报告。
 
 收盘后（15:00 以后）那一次还会把当天日线存进 data/，并更新股票列表、复权因子、行业。
-非交易日、非交易时段直接退出，不请求数据。
+GitHub 的定时常晚几十分钟到几个小时：18:00 以后、第二天 8:30 以前、周末和休市日才来的，先看最近一个交易日结算没有，
+没结算就当场补（收盘价不会再变，补出来和 15:00 结算的一样），已经结算过就直接退出。
 
 用法：
     python scripts/run.py            # 自动判断盘中 / 收盘
@@ -120,6 +121,20 @@ def md_table(rows: list[dict]) -> str:
     return "\n".join(out) + "\n"
 
 
+def overdue(now, decided: str) -> str | None:
+    """非交易时段才来的定时：最近一个交易日还没结算，就返回它的日期。
+    工作日 8:30 到收盘之间不补：这时行情可能已经换成新的一天，昨天的收盘价、成交量取不到了。"""
+    if now.weekday() < 5 and dtime(8, 30) <= now.time() < dtime(15, 0):
+        return None
+    try:
+        q = sources.quotes([load_cfg()["market"]["index"]])
+        day = f"{q['dt'].iloc[0]:%Y-%m-%d}"
+    except Exception as e:
+        print("行情日期没取到：", e)
+        return None
+    return day if decided < day else None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--force", action="store_true")
@@ -129,9 +144,13 @@ def main() -> int:
     cfg = load_cfg()
     now = sources.now_bj()
     today = pd.Timestamp(now.date())
+    decided = paper.load().get("decided") or ""
     if not args.force and (now.weekday() >= 5 or not (dtime(9, 25) <= now.time() <= dtime(18, 0))):
-        print(f"{now:%Y-%m-%d %H:%M} 非交易时段，跳过")
-        return 0
+        late = overdue(now, decided)
+        if not late:
+            print(f"{now:%Y-%m-%d %H:%M} 非交易时段，跳过（已结算到 {decided}）")
+            return 0
+        print(f"{now:%Y-%m-%d %H:%M} 不在交易时段，但 {late} 还没结算，现在补")
     mode = "close" if now.time() >= dtime(15, 0) else "intraday"
 
     uni = store.read_meta("universe")
@@ -150,9 +169,10 @@ def main() -> int:
     if q.empty:
         print("行情请求失败")
         return 1
-    # 夜里或休市日强制运行：按最近一个交易日的收盘重新生成（同一天已经结算过的不会重复结算）
-    last_q = q["dt"].dt.normalize().mode().iloc[0]
-    if args.force and last_q < today:
+    # 夜里或休市日：强制运行，或者最近一个交易日还没结算，就按那天的收盘生成（同一天已经结算过的不会重复结算）
+    qd = q["dt"].dt.normalize()
+    last_q = qd.mode().iloc[0]
+    if last_q < today and (args.force or (decided < f"{last_q:%Y-%m-%d}" and qd.max() == last_q)):      # 已经有股票是新一天的行情，就不能再当昨天收盘
         today, mode = last_q, "close"
         print(f"今天没有行情，按 {today:%Y-%m-%d} 收盘重新生成")
     # 收盘模式：等收盘集合竞价结果出来（多数行情时间 ≥ 15:00），最多等 3 分钟
