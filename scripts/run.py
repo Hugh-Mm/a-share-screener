@@ -527,28 +527,40 @@ def main() -> int:
         print("简单做法计算失败，沿用上次的名单：", e)
     anchor_lists["simple"] = sp["list"]
 
-    # ---- 新做法（2026-12-24 加，只进纸上账户和测试区）：防火门、机器选股、黄金和标普500和国债 ETF。出错只影响它们自己，不耽误其他账户结算
-    extra, new_out, etf, etf_fac = {}, None, pd.DataFrame(), pd.Series(dtype=float)
+    # ---- 新做法（2026-12-24 加，只进纸上账户和测试区）：防火门、机器选股、黄金和标普500和国债 ETF。
+    # 三样各管各的：一样算不出来，只影响用到它的新账户，不影响另外两样，更不耽误原来的账户结算
+    extra, new_out, etf, etf_fac, gate = {}, {}, pd.DataFrame(), pd.Series(dtype=float), None
+    keep, E_ = mode == "close" and not args.no_save, cfg["paper"]["plan"]["extra"]["etf"]
     try:
-        keep = mode == "close" and not args.no_save
         if keep:
             valuation.update(today, valuation.median_pb(w["close"], qfq))
         gate = valuation.state(today, not bool(mkt["ok"]))
         door = valuation.door(sp["last_rebalance"], gate["shut"], save=keep)
+        extra["FD"] = [machine.CASH] if door["shut"] else sp["list"]
+        new_out |= {"gate": gate, "door": door}
+    except Exception as e:
+        print("新做法计算失败（防火门）：", e)
+    try:
         ml = machine.load()
-        if keep:
+        if keep and gate:                                       # 不知道门是开是关，就先不换名单，下次再试
             ml = machine.update(ml, today, list(pl.index), w, qfq, fund, cfg, gate["shut"])
-        E_ = cfg["paper"]["plan"]["extra"]["etf"]
-        etf = sources.quotes(list(E_)).set_index("code")
-        for c, r in etf.iterrows():                             # ETF 分红、拆分：昨收和上次记的收盘价对不上，就是除权
+        extra["ML"] = machine.signal(ml)
+        new_out["machine"] = {"last": ml["last_rebalance"], "next": machine.next_date(ml, cfg), "shut": ml.get("shut"), "pool": ml.get("pool"), "list": ml["list"]}
+    except Exception as e:
+        print("新做法计算失败（机器选股）：", e)
+    try:
+        x_ = sources.quotes(list(E_)).set_index("code")
+        x_.loc[x_["dt"].dt.normalize() != today, "volume"] = 0  # 行情还是以前日期的：当天不算有成交
+        for c, r in x_.iterrows():                              # ETF 分红、拆分：昨收和上次记的收盘价对不上，就是除权
             d0, f0, p0 = tape.last_factor(c)
             ex = d0 == f"{dates[-1]:%Y-%m-%d}" and p0 and r["prev_close"] > 0 and abs(p0 / r["prev_close"] - 1) > 0.002
             etf_fac[c] = f0 * p0 / r["prev_close"] if ex else f0
-        extra = {"FD": [machine.CASH] if door["shut"] else sp["list"], "ML": machine.signal(ml), "ETF": list(etf.index)}
-        new_out = paper.clean({"gate": gate, "door": door, "machine": {"last": ml["last_rebalance"], "next": machine.next_date(ml, cfg), "shut": ml.get("shut"), "pool": ml.get("pool"), "list": ml["list"]},
-                               "etf": [{"code": c, "name": E_[c], "price": float(r["price"]), "chg": float(r["price"] / r["prev_close"] - 1), "fac": float(etf_fac[c])} for c, r in etf.iterrows()]})
+        etf = x_
+        extra["ETF"] = list(etf.index)
+        new_out["etf"] = [{"code": c, "name": E_[c], "price": float(r["price"]), "chg": float(r["price"] / r["prev_close"] - 1), "fac": float(etf_fac[c])} for c, r in etf.iterrows()]
     except Exception as e:
-        print("新做法计算失败（不影响其他账户）：", e)
+        print("新做法计算失败（ETF 行情）：", e)
+    new_out = paper.clean(new_out)
 
     # ---- 独立思考（大盘恐慌时买"业绩改善 + 前期跌得多"的股票）
     dl_out, dl_buy = None, []
@@ -602,11 +614,11 @@ def main() -> int:
             qi.loc[qi["dt"].dt.normalize() != today, "volume"] = 0       # 行情还是以前日期的：当天没有交易，不能按旧的开盘价成交
             paper.settle(st, day, qi, fac_now, cfg, ctx)
             paper.remember(st, day, lists, anchor_lists)
-            tape.append(day, lists, anchor_lists, pd.concat([qi, etf]), pd.concat([fac_now, etf_fac]), {**names.to_dict(), **cfg["paper"]["plan"]["extra"]["etf"]}, w["close"].index, float(idx_close.iloc[-1]), extra)
+            tape.append(day, lists, anchor_lists, pd.concat([qi, etf]), pd.concat([fac_now, etf_fac]), {**names.to_dict(), **E_}, w["close"].index, float(idx_close.iloc[-1]), extra)
             paper.decide(st, day, lists, anchor_lists, qi, fac_now, cfg, ctx)
             paper.save(st)
         if mode == "close" and not args.no_save and st.get("settled") == day:     # 今天已经结算过，但新做法的名单当时没算出来：补进每日记录
-            added = tape.fill(day, extra, pd.concat([qi, etf]), pd.concat([fac_now, etf_fac]), {**names.to_dict(), **cfg["paper"]["plan"]["extra"]["etf"]})
+            added = tape.fill(day, extra, pd.concat([qi, etf]), pd.concat([fac_now, etf_fac]), {**names.to_dict(), **E_})
             if added:
                 print("每日记录补上：", "、".join(added))
         if st.get("books"):
