@@ -24,7 +24,7 @@
 | **独立思考** | 跌停 ≥ 50 家或全市场 5 日累计跌 ≥ 5% 时，买"业绩改善 + 20/60 日跌得多"的前 5 名，持有 10 个交易日；平时空仓 | +21.1% / −30% | `screener/duli.py` |
 | **压舱石** | 120 日换手率最低的 3 只（不买亏损股），跌出前 9 名才换，每 4 周的周五调仓 | +15.7% / −22% | `screener/anchor.py` |
 
-**在规则没见过的 2007–2010、2011–2016 两段，三个策略每年都比"随便买全市场"少赚 7~13 个点**，见 [`reports/start_test.md`](reports/start_test.md)、[`reports/optimize_20261224.md`](reports/optimize_20261224.md)。完整数字在 [`reports/backtest_main.md`](reports/backtest_main.md)，网页直接读同名的 `.json`。
+**在规则没见过的 2007–2010、2011–2016 两段，三个策略每年都比"随便买全市场"少赚 7~13 个点**，见 [`reports/start_test.md`](reports/start_test.md)、[`reports/optimize_20261224.md`](reports/optimize_20261224.md)；回撤、多久回本、运气的影响见 [`reports/risk_20261224.md`](reports/risk_20261224.md)。完整数字在 [`reports/backtest_main.md`](reports/backtest_main.md)，网页直接读同名的 `.json`。
 
 参数都在 `config.yaml`。换方案之前的纸上账户存档在 `data/portfolio/archive_20261222/`；A/B/C 换规则之前的在 `archive_20261223/`。
 

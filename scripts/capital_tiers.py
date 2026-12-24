@@ -81,10 +81,11 @@ def load(kind):
 
 
 def one(a):
-    """一次模拟。parts：{规则: 只数}。返回 (净值曲线, 每年手续费占资产, 平均仓位, 每年买入笔数)。"""
+    """一次模拟。parts：{规则: 只数}。返回 (净值曲线, 每年手续费占资产, 平均仓位, 每年买入笔数)。
+    信号多时随机挑（seed 决定挑到谁，也决定 4 周调仓从哪一周起）；seed 为负时 A、B、C 按优先顺序买，和纸上账户一样，但那只是一条路径，好坏有运气。"""
     parts, cap, seed = a
     O, C, H, F, lim, d, s0, star, gem = (G[k] for k in ("O", "C", "H", "F", "lim", "dates", "s0", "star", "gem"))
-    n, rng, wk = len(d), np.random.default_rng(seed), set(G["wk"][seed % 4::4])
+    n, rng, wk = len(d), np.random.default_rng(abs(seed)), set(G["wk"][seed % 4::4])
     right = ~star & ~gem if cap < 1e5 else ~star if cap < 5e5 else np.ones(len(star), bool)
     fee = lambda x: max(x * CM, MF)  # noqa: E731
     P = [dict(RULE[k], k=k, slots=s, cash=cap / len(parts), pos={}, sell=set(), buy=[]) for k, s in parts.items()]
@@ -98,8 +99,11 @@ def one(a):
                 for j in list(q["sell"]):
                     if not np.isfinite(O[t, j]) or H[t, j] <= C[t - 1, j] * (1 - lim[j] + .003):
                         continue
-                    x = val(q["pos"].pop(j), j, t, O) * (1 - SL)
+                    b = q["pos"].pop(j)
+                    x = val(b, j, t, O) * (1 - SL)
                     f = fee(x) + x * ST
+                    if "log" in G:
+                        G["log"].append((q["k"], j, b[2], t, (x - f) / (b[0] * b[1] / b[3] * (1 + SL)) - 1))
                     q["cash"] += x - f
                     costs += f
                     q["sell"].discard(j)
@@ -158,7 +162,7 @@ def one(a):
                 continue
             z = [j for j in G["JS" if q["k"] == "JS" else "sig" + q["k"]].get(t, ()) if j not in q["pos"] and ok(j)]
             if z:
-                q["buy"] = (list(rng.permutation(z)) if q["k"] == "JS" else z)[:free()]          # A、B、C 按优先顺序买，和纸上账户一样
+                q["buy"] = (z if seed < 0 and q["k"] in "ABC" else list(rng.permutation(z)))[:free()]
     y = (n - s0) / 242.8
     return cv, costs / y / cv.mean(), expo / (n - s0), nb / y
 
@@ -186,7 +190,7 @@ def run(kind, keys):
             for cap in CAPS:
                 sl = SMALL if cap < 1e5 else BIG
                 parts = {p: sl[p] for p in COMBO[k]} if k in COMBO else {k: [n for c, n in SP_BY if cap >= c][-1] if k in ("SP", "S1") else RULE[k]["slots"]}
-                rows.append(tier(pool, parts, cap, 40 if "JS" in parts else 1 if k in "ABC" else 4))
+                rows.append(tier(pool, parts, cap, 40 if "JS" in parts or k in "ABC" else 4))
             (DIR / kind / f"tier_{k}.json").write_text(json.dumps(rows))
             print(kind, k, " ".join(f"{c // 1000}千:{r[0]:+.1%}/{r[1]:.0%}/费{r[2]:.1%}/仓{r[3]:.0%}" for c, r in zip(CAPS, rows)), f"{time.time() - t0:.0f}s", flush=True)
 
