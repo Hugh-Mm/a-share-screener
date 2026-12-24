@@ -21,7 +21,7 @@
 
   <nav class="tabs" role="tablist" aria-label="板块">
     <button role="tab" data-group="hold" class="on">今天</button>
-    <button role="tab" data-group="paper">成绩</button>
+    <button role="tab" data-group="paper">纸上账户</button>
     <button role="tab" data-group="study">研究</button>
   </nav>
   </div>
@@ -106,7 +106,7 @@
 
     <!-- 纸上交易 -->
     <section id="tab-paper" class="tab">
-      <h2>模拟账户的成绩</h2>
+      <h2>纸上账户</h2>
       <p class="hint">“今天”页跟的是<b>三策略组合</b>。<b>两策略组合</b>（去掉静水回踩）是候选；<b>简单做法</b>是对照，不挑买点，只买冷清便宜的股票。三个从同一天开始比，2027-06-22 再决定要不要换。每天收盘结算。</p>
       <div class="seg" id="pp-group" role="tablist" aria-label="起始资金">
         <button role="tab" data-g="mine">自己填金额</button>
@@ -119,6 +119,12 @@
           <button type="submit">重新计算</button>
         </form>
         <p class="hint" id="pp-mine-msg" aria-live="polite"></p>
+        <div class="note" id="pp-empty" hidden></div>
+      </div>
+      <h3>各账户现在怎么样</h3>
+      <div class="tbl-wrap"><table id="pp-sum"></table></div>
+      <div class="filters"><label><input type="checkbox" id="pp-all"> 也显示另外 6 个：静水回踩、独立思考、压舱石、A、B、C</label></div>
+      <div id="pp-mine2">
         <h3 id="pp-rec-t"></h3>
         <p class="hint" id="pp-rec-s"></p>
         <div class="tbl-wrap"><table id="pp-rec"></table></div>
@@ -129,11 +135,8 @@
           <p class="hint">每年平均收益和最大回撤，在 3 千到 100 万之间按几档算好再估算，已经算上最低佣金、100 股取整和后来退市的股票。组合的规则是用 2017 年以后的数据挑的，<b>2011–2016 年才是没见过的考题</b>。</p>
           <div class="tbl-wrap"><table id="pp-bt"></table></div>
         </div>
-        <h3>按这个金额模拟下来</h3>
-        <p class="hint">在你的浏览器里按每天收盘的公开记录重新算的，金额不会上传。</p>
       </div>
-      <div class="filters"><label><input type="checkbox" id="pp-all"> 也显示单个策略和测试规则</label></div>
-      <div class="tbl-wrap"><table id="pp-sum"></table></div>
+      <h3>净值走势和明细</h3>
       <div class="legend" id="pp-legend"></div>
       <div class="chart" id="pp-chart"></div>
       <div class="filters"><label>查看账户：<select id="pp-pick"></select></label></div>

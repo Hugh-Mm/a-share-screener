@@ -227,14 +227,18 @@ def main() -> int:
                            rs_rank=rsr, fund=fund)
     mkt = strategy.market_state(idx_close, cfg["market"]["weekly_ma"]).iloc[-1]
 
-    # 展示用的几个指数（上证指数、深证成指、沪深300）：历史取同花顺，今天用实时行情
+    # 展示用的几个指数（上证指数、深证成指、沪深300）：历史取同花顺（取不到用腾讯），今天用实时行情
     indices = []
     for x in cfg["market"].get("show", []):
         try:
             if x["quote"] == index_code:
                 s_ = idx_close.copy()
             else:
-                h_ = sources.ths_kline(x["ths"], "00", (today - pd.Timedelta(days=900)).date().isoformat())
+                try:
+                    h_ = sources.ths_kline(x["ths"], "00", (today - pd.Timedelta(days=900)).date().isoformat())
+                except Exception as e:                    # 同花顺偶尔 502：改用腾讯的，免得页头少一个指数
+                    print(f"{x['name']} 同花顺取不到（{e}），改用腾讯")
+                    h_ = sources.raw_history(x["quote"], 640)
                 s_ = h_.set_index("date")["close"].astype(float)
                 s_.index = pd.to_datetime(s_.index)
                 s_ = s_[s_.index < today]

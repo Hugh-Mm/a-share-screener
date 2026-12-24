@@ -316,7 +316,10 @@
     $("#pp-start").innerHTML = ds.slice().reverse().map((d) => `<option value="${d}"${d === start ? " selected" : ""}>${d}${d === last ? "（最新，等于现在开始）" : d === ds[0] ? "（最早）" : ""}</option>`).join("");
     mineBooks = ["MX", "M2", "SP", "JS", "DL", "AN", "A", "B", "C"].map((k) => mineBook(T, k, m.cap, start, o)).filter(Boolean);
     const Q = D.paper.plan, no = [!o.boards.gem && "创业板（开通要日均资产 10 万）", !o.boards.star && "科创板（要 50 万）"].filter(Boolean);
-    $("#pp-mine-msg").innerHTML = `${no.length ? `这个金额默认不买${no.join("、")}；` : ""}三策略组合最多 ${m.cap >= Q.switch_at ? 13 : 8} 只，两策略组合最多 ${m.cap >= Q.switch_at ? 8 : 5} 只，简单做法 ${Sim.slotsOf(Q.rules.SP, m.cap)} 只（钱越少只数越少，免得手续费太高）；佣金每笔最低 ${Q.min_fee} 元；一手超过每只的额度就换下一只。` + (m.cap < 10000 ? ' <span class="up">不到 1 万时手续费占比很高，看下面的历史表现。</span>' : "");
+    $("#pp-mine-msg").innerHTML = `${no.length ? `这个金额默认不买${no.join("、")}；` : ""}三策略组合最多 ${m.cap >= Q.switch_at ? 13 : 8} 只，两策略组合最多 ${m.cap >= Q.switch_at ? 8 : 5} 只，简单做法 ${Sim.slotsOf(Q.rules.SP, m.cap)} 只（钱越少只数越少，免得手续费太高）；佣金每笔最低 ${Q.min_fee} 元；一手超过每只的额度就换下一只。在你的浏览器里算，金额不会上传。` + (m.cap < 10000 ? ' <span class="up">不到 1 万时手续费占比很高，看下面的历史表现。</span>' : "");
+    $("#pp-empty").hidden = start !== last || ds.length < 2;                     // 从最新一天开始：还没到买入那天，看起来像"账户没了"
+    $("#pp-empty").innerHTML = `你选的是从 ${md(last)}（最新一天）收盘开始，要到下一个交易日开盘才买，所以现在都是空仓、0%。 <button type="button" class="ghost sm">看从 ${md(ds[0])}跑到现在的</button>`;
+    $("#pp-empty button").onclick = () => { $("#pp-start").value = ds[0]; $("#pp-form").requestSubmit(); };
     const pick = $("#pp-rec-pick"), was = pick.value;
     pick.innerHTML = mineBooks.filter((b) => $("#pp-all").checked || isTop(b)).map((b) => `<option value="${b.key}">${esc(b.name)}</option>`).join("");
     if (mineBooks.some((b) => b.key === was)) pick.value = was;
@@ -372,7 +375,7 @@
       b.setAttribute("aria-selected", on);
       b.tabIndex = on ? 0 : -1;
     });
-    $("#pp-mine").hidden = !sm;
+    $("#pp-mine").hidden = $("#pp-mine2").hidden = !sm;
     $("#pp-causes-box").hidden = sm;
     curBooks = books;
     $("#pp-sum")._sort = null;
@@ -1075,7 +1078,7 @@
     if (k === "cap" && !hForm) hForm = { side: "cap" };
     if (hForm) hForm[k] = e.target.value;
   });
-  // ---- 成绩页：自己填金额
+  // ---- 纸上账户页：自己填金额
   $("#pp-form").onsubmit = (e) => {
     e.preventDefault();
     const v = parseCap($("#pp-cap-in").value);
@@ -1207,7 +1210,7 @@
   // ---------------------------------------------------------------- 回测
   let btDone = false;
   function btOf(k) { return ((BT && BT.strategies) || []).concat((BM && BM.strategies) || []).find((x) => x.key === k) || null; }
-  const btColor = (k) => css(k === "O" ? "--text-primary" : PCOL[k] || "--text-secondary");       // 颜色和成绩页一致
+  const btColor = (k) => css(k === "O" ? "--text-primary" : PCOL[k] || "--text-secondary");       // 颜色和纸上账户页一致
   /** 两段对照：规则没见过的 2011–2016，和拿来挑规则的 2017 至今（回测页、读书页共用） */
   function drawOos() {
     const O = BM && BM.oos, Z = BM && BM.starts;
