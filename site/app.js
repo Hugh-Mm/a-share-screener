@@ -12,6 +12,7 @@
   let BT = null;         // backtest.json：原规则、A、B、C
   let BM = null;         // backtest_main.json：三个主策略和组合
   let RK = null;         // risk.json：5 万元账户 20 年连起来的风险
+  let ID = null;         // ideas.json：把一半钱放到别处
   let S = [];            // 全部股票（对象）
   const byCode = new Map();
 
@@ -107,7 +108,7 @@
       $("#meta").textContent = "数据加载失败：" + e;
       return;
     }
-    [BT, BM, RK] = await Promise.all(["backtest", "backtest_main", "risk"].map((f) => fetch(`data/${f}.json`, { cache: "no-cache" }).then((x) => (x.ok ? x.json() : null)).catch(() => null)));
+    [BT, BM, RK, ID] = await Promise.all(["backtest", "backtest_main", "risk", "ideas"].map((f) => fetch(`data/${f}.json`, { cache: "no-cache" }).then((x) => (x.ok ? x.json() : null)).catch(() => null)));
     S = D.rows.map((r) => Object.fromEntries(D.cols.map((c, i) => [c, r[i]])));
     (D.halt || []).concat(S).forEach((s) => byCode.set(s.code, s));       // 停牌的也要能查到名字和停牌前的价格
     renderHeader();
@@ -1291,11 +1292,19 @@
       { k: "lose3", t: "拿 3 年亏钱", tip: "每个月都当一次起点，拿满 3 年还亏的比例", f: (x) => pct(x.lose3, 0, false) }, { k: "trade", t: "最惨一笔", tip: "20 年里亏得最多的一笔交易", ...r("trade", 0) },
       { k: "lo", t: "运气", tip: "20 年年化，十次里有八次落在这个区间", f: (x) => (x.lo == null || x.hi - x.lo < .001 ? "-" : `${pct(x.lo, 0)} ~ ${pct(x.hi, 0)}`) }], RK.rows);
   }
+  function drawMix() {
+    $("#mix-box").hidden = !ID;
+    if (!ID) return;
+    const y = (k, t) => ({ k, t, tip: "年化", f: (x) => pct(x[k], 1), cls: (x) => updn(x[k]) });
+    table($("#mix"), [{ k: "name", t: "做法", left: true }, y("cagr", "20 年"), { k: "mdd", t: "最大回撤", f: (x) => pct(x.mdd, 0) }, { k: "lose3", t: "拿 3 年亏钱", tip: "每个月都当一次起点，拿满 3 年还亏的比例", f: (x) => pct(x.lose3, 0, false) },
+      { k: "under", t: "多久没回本", tip: "两次创新高之间最长隔几年", f: (x) => `${num(x.under / 12, 1)} 年` }, y("c2007", "2007–2010"), y("c2011", "2011–2016"), y("c2017", "2017 至今")], ID.rows);
+  }
   function renderBT() {
     if (btDone) return;
     btDone = true;
     drawOos();
     drawRisk();
+    drawMix();
     if (!BT || !BT.strategies || !BT.slots) { $("#cmp-hint").textContent = "还没有回测数据。"; return; }
     const main = (BM && BM.strategies) || [], test = BT.strategies.filter((x) => x.key !== "O").concat(btOf("O")), all = main.concat(test);
     const label = (x) => (x.key === "O" ? "原规则（对照）" : x.name);

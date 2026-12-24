@@ -20,7 +20,7 @@ def main() -> int:
     shutil.copytree(ROOT / "site", out)
     (out / "data").mkdir()
     shutil.copy(src, out / "data" / "latest.json")
-    for name in ("backtest.json", "backtest_main.json", "capital_tiers.json", "risk.json"):
+    for name in ("backtest.json", "backtest_main.json", "capital_tiers.json", "risk.json", "ideas.json"):
         f = ROOT / "reports" / name
         if f.exists():
             shutil.copy(f, out / "data" / name)
