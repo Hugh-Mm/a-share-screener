@@ -207,7 +207,7 @@ def main() -> int:
         out, need = judge(f)
     if fix and "fund" in need and "settle" not in need:
         start(FUND)
-        did.append("财报更新没跑，已触发一次（约一小时，下次检查再看结果）")
+        did.append("财报更新没跑，已触发一次（约半小时，下次检查再看结果）")
     print(f"现在 {f['now']:%Y-%m-%d %H:%M}（北京时间），最近一个收盘的交易日 {due(f['days'], f['now'])}")
     for ok, s in out:
         print("✓" if ok else "⚠", s)
