@@ -748,6 +748,7 @@
         try {
           const d = window[v].data[code];
           const arr = d.qfqday || d.day || [];
+          if (!arr.length) throw new Error("没有数据");          // 换同花顺再试
           resolve(arr.map((x) => ({ time: x[0], open: +x[1], close: +x[2], high: +x[3], low: +x[4], volume: +x[5] })));
         } catch (e) { reject(e); }
         done();
