@@ -1,9 +1,11 @@
-"""下载历史日线（后复权），写入 data/。
+"""下载历史日线（后复权），写入 data/。**只用来补新上市的股票，或从零重建。**
+
+注意：这里取的后复权价对分红用加法，和仓库里的标准乘法复权不是同一个数。已有的股票补几天要用 screener/repair.py；
+从零重建之后必须接着跑 scripts/fix_adjust.py。
 
 用法：
     python scripts/backfill.py                  # 全市场，从 2016-01-01 开始
     python scripts/backfill.py --codes sh600519 sz000001   # 只补这几只（新股或缺失的）
-    python scripts/backfill.py --start 2026-12-01 --codes ...  # 补最近几天
 中断后重跑会从缓存继续（缓存目录 --cache，默认 .cache/backfill）。
 
 数据源：同花顺后复权全历史（每只 1 次请求），失败时用腾讯。两者数值一致。
@@ -77,6 +79,12 @@ def main() -> None:
 
     if args.codes:
         codes = [sources.norm_code(c) for c in args.codes]
+        have = set(store.read_meta("factors").get("code", []))
+        if have & set(codes):
+            print(f"跳过已有的 {len(have & set(codes))} 只：复权算法不同，接上去会跳价，请用 screener/repair.py")
+            codes = [c for c in codes if c not in have]
+        if not codes:
+            return
     else:
         uni = sources.universe()
         store.write_meta("universe", uni)

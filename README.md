@@ -128,7 +128,7 @@ GitHub 的定时任务高峰期可能晚几分钟到十几分钟执行，不保�
 后复权是**标准乘法复权（分红再投入）**。同花顺 / 腾讯直接给的后复权对分红用的是加法，会把高分红股票的涨跌算小（2026-12-22 发现并修正），
 所以历史日线由 `scripts/fix_adjust.py` 用不复权日线 + F10 分红送转记录重建；之后每天收盘按实时行情 × 复权因子追加，除权日自动更新因子。
 
-如果某天收盘那次没跑成，下一次运行会自动补下载缺的交易日。
+如果某天收盘那次没跑成，下一次运行会自动补上缺的日线（`screener/repair.py`）；补不上就不更新，等下次再试。
 
 ## 回测
 
@@ -145,5 +145,5 @@ python scripts/backtest.py --start 2018-01-01
 
 ```bash
 python scripts/run.py --force           # 忽略时间检查立即跑一次
-python scripts/backfill.py              # 重新下载全部历史（约 1 小时，腾讯接口有限速）
+python scripts/backfill.py              # 重新下载全部历史（约 1 小时，腾讯接口有限速），之后必须接着跑 scripts/fix_adjust.py
 ```

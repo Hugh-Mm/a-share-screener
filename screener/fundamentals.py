@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 
 import numpy as np
 import pandas as pd
@@ -155,9 +156,13 @@ def sina_unlocks(bdate: str, edate: str) -> pd.DataFrame:
     while True:
         url = ("https://vip.stock.finance.sina.com.cn/q/go.php/vInvestConsult/kind/xsjj/index.phtml"
                f"?bdate={bdate}&edate={edate}&searchType=date&num=60&p={p}")
-        html = _get(url, retries=4).content.decode("gbk", errors="ignore")
-        i = html.find('id="dataTable"')
-        rows = re.findall(r"<tr[^>]*>(.*?)</tr>", html[i:], flags=re.S) if i > 0 else []
+        for k in range(3):                 # 不满 60 行可能是最后一页，也可能是网站漏给：再问两次确认
+            html = _get(url, retries=4).content.decode("gbk", errors="ignore")
+            i = html.find('id="dataTable"')
+            rows = re.findall(r"<tr[^>]*>(.*?)</tr>", html[i:], flags=re.S) if i > 0 else []
+            if len(rows) > 60:             # 含表头
+                break
+            time.sleep(1 + k)
         got = 0
         for r in rows:
             c = [re.sub(r"<[^>]+>", "", x).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>", r, flags=re.S)]

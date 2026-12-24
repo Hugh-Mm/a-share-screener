@@ -23,7 +23,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from screener import abc_rules, anchor, duli, fundpanel, jingshui, paper, score, simple, site_data, sources, store, strategy, tape  # noqa: E402
+from screener import abc_rules, anchor, duli, fundpanel, jingshui, paper, repair, score, simple, site_data, sources, store, strategy, tape  # noqa: E402
 
 REPORTS = ROOT / "reports"
 
@@ -173,7 +173,8 @@ def main() -> int:
         return 0
     names = q.set_index("code")["name"]
 
-    # ---- 补漏：如果之前某个交易日收盘那次没跑成，先把缺的日线补上
+    # ---- 补漏：如果之前某个交易日收盘那次没跑成，先把缺的日线补上（见 screener/repair.py）
+    missing, unsure = [], []
     try:
         recent = sources.index_history((today - pd.Timedelta(days=30)).date().isoformat())
         recent = recent[recent["date"] < today]
@@ -182,18 +183,32 @@ def main() -> int:
             ih["date"] = pd.to_datetime(ih["date"])
             idx_hist = (pd.concat([ih, recent]).drop_duplicates("date", keep="last")
                         .sort_values("date").reset_index(drop=True))
-            stored_last = pd.to_datetime(factors["last_date"]).max()
-            missing = [d for d in recent["date"] if d > stored_last]
+            lasts = pd.to_datetime(factors["last_date"])
+            missing = [d for d in recent["date"] if d > lasts.max()]
+            yclose = q_today.set_index("code")["prev_close"]
             if missing and not args.no_save:
-                print("补下载缺失交易日：", [f"{d:%Y-%m-%d}" for d in missing])
-                start = (missing[0] - pd.Timedelta(days=3)).date().isoformat()
-                with tempfile.TemporaryDirectory() as tmp:
-                    subprocess.run([sys.executable, str(ROOT / "scripts" / "backfill.py"), "--start", start,
-                                    "--cache", tmp, "--codes", *sorted(factors["code"])], check=False)
-                factors = store.read_meta("factors")
+                print("有交易日没存上日线，现在补（约 10 分钟）：", [f"{d:%Y-%m-%d}" for d in missing], flush=True)
+                keep_real = {x["code"] for b in paper.load()["books"].values() for k in ("positions", "pending_buys", "pending_sells") for x in b[k]} | set(simple.load()["list"])
+                factors, unsure = repair.fill(missing, today, yclose, full=keep_real)
                 store.write_meta("index", idx_hist)
+            # 个别股票缺了前几天（没取到行情，或停牌）：先查清，不能把"漏了一天的涨跌"当成除权去改因子
+            fi = factors.set_index("code")
+            gap = [c for c in fi.index[pd.to_datetime(fi["last_date"]) < recent["date"].max()] if yclose.get(c, 0) > 0]
+            if gap and not args.no_save:
+                try:
+                    factors, more = repair.fill(recent["date"], today, yclose, codes=gap)
+                except Exception as e:
+                    print("个别股票补漏失败：", e)
+                    more = gap
+                unsure = [*unsure, *more]
+            if unsure:
+                print(f"{len(unsure)} 只股票前几天的数据补不上，今天先不处理：", unsure[:10])
+                q_today = q_today[~q_today["code"].isin(set(unsure))]
     except Exception as e:
         print("补漏检查失败：", e)
+        if missing and not args.no_save:                 # 整天的日线没补上就往下算，信号和复权都会错；停在这里，网页保留上一次的
+            print("::error::漏掉的日线没有补上，这次不更新，等下一次运行再试")
+            return 1
 
     # ---- 历史 + 今天
     bars, new_fac, n_ex = today_bars(q_today[q_today["code"] != index_code], factors, today)
