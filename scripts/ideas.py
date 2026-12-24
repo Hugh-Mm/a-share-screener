@@ -27,7 +27,7 @@ import backtest_main as bm
 import capital_tiers as ct
 import oos_test
 from oos_fetch import DIR
-from screener import fundpanel, store
+from screener import fundpanel, machine, store
 
 CAP, KIND = 50000, ("pre", "old", "full")
 NAME = {"SP": "简单做法 10 只", "ML": "丙 机器每年自己学", "D1": "丁1 最小市值", "D2": "丁2 小市值+冷门", "E1": "戊 业绩变好+冷门", "F1": "己1 高股息", "F2": "己2 高股息+低波动"}
@@ -36,42 +36,12 @@ X = {}
 
 # ---------------------------------------------------------------- 通用数据
 
-def _roll(x, k, f, q=.6):
-    r = x.rolling(k, min_periods=max(3, int(k * q)))
-    return getattr(r, f)()
-
-
-FEAT = {
-    **{f"涨幅{k}": (lambda k=k: X["F"] / X["F"].shift(k) - 1) for k in (5, 20, 60, 120, 250)},
-    **{f"波动{k}": (lambda k=k: _roll(X["r"], k, "std")) for k in (20, 60, 120)},
-    "最大单日涨20": lambda: _roll(X["r"], 20, "max"), "最大单日跌20": lambda: _roll(X["r"], 20, "min"), "偏度60": lambda: _roll(X["r"], 60, "skew"),
-    **{f"换手{k}": (lambda k=k: _roll(X["turn"], k, "mean")) for k in (5, 20, 60, 120)},
-    "换手5比60": lambda: _roll(X["turn"], 5, "mean") / _roll(X["turn"], 60, "mean"), "换手20比120": lambda: _roll(X["turn"], 20, "mean") / _roll(X["turn"], 120, "mean"),
-    "振幅20": lambda: _roll(X["h"] / X["l"] - 1, 20, "mean"),
-    **{f"离均线{k}": (lambda k=k: X["F"] / _roll(X["F"], k, "mean") - 1) for k in (20, 60, 250)},
-    "离年高点": lambda: X["F"] / _roll(X["F"], 250, "max") - 1, "离年低点": lambda: X["F"] / _roll(X["F"], 250, "min") - 1,
-    "隔夜20": lambda: _roll(X["o"] / X["pc"] - 1, 20, "sum"), "日内20": lambda: _roll(X["c"] / X["o"] - 1, 20, "sum"),
-    "量价相关20": lambda: _pv(20), "冲击成本20": lambda: _roll(X["r"].abs() / X["amt"].where(X["amt"] > 0), 20, "mean"),
-    "涨停次数20": lambda: _roll((X["r"] > .095).astype("float32").where(X["r"].notna()), 20, "sum"), "跌停次数20": lambda: _roll((X["r"] < -.095).astype("float32").where(X["r"].notna()), 20, "sum"),
-    "波动收缩": lambda: _roll(X["r"], 20, "std") / _roll(X["r"], 120, "std"),
-    "流通市值": lambda: X["fmv"], "总市值": lambda: X["tmv"], "股价": lambda: X["raw"],
-    "净资产比市值": lambda: X["bp"], "盈利比市值": lambda: X["ep"], "营收比市值": lambda: X["rev"] / X["tmv0"], "净资产回报": lambda: X["ep"] / X["bp"].where(X["bp"] > 0),
-    "扣非改善": lambda: X["yoy"] / X["tmv0"], "扣非改善加速": lambda: X["yoy2"] / X["tmv0"], "营收增速": lambda: X["revg"],
-}                                                                                # 不放行业：后来退市的股票都没有行业分类，机器会从这里认出它们（第一次跑时查出，已去掉重跑）
-
-
-def _pv(k):
-    a, b = X["r"], np.log(X["turn"].where(X["turn"] > 0))
-    b = b.where(a.notna())
-    a = a.where(b.notna())
-    m = lambda x: _roll(x, k, "mean")  # noqa: E731
-    ma, mb = m(a), m(b)
-    return (m(a * b) - ma * mb) / np.sqrt((m(a * a) - ma ** 2) * (m(b * b) - mb ** 2))
+_roll, FEAT = machine.roll, machine.FEAT                                          # 指标的定义放在 screener/machine.py，实盘和回测用同一份
 
 
 def _rank(k):
     """一个特征在每个周末、股票池里的排名，换成 −0.5 ~ 0.5；没有数据的记 0。"""
-    v = FEAT[k]()
+    v = FEAT[k](X)
     v = np.asarray(v, dtype=np.float32)[X["wk"]] if not isinstance(v, pd.DataFrame) else v.values[X["wk"]].astype(np.float32)
     v = np.where(X["U"].values[X["wk"]] & np.isfinite(v), v, np.nan)
     return np.nan_to_num(pd.DataFrame(v).rank(axis=1, pct=True).values - .5).astype(np.float16)

@@ -4,7 +4,8 @@
   "use strict";
   const ok = (x) => typeof x === "number" && isFinite(x);
   const board = (c) => (/^sz30[012]/.test(c) ? "gem" : /^sh68[89]/.test(c) ? "star" : "main");
-  const BOARD = { gem: "创业板", star: "科创板" };
+  const BOARD = { gem: "创业板", star: "科创板" }, SHUT = "清仓";       // SHUT：名单是这个词，表示防火门关着，全部卖掉、先不买
+  const lotOf = (r, c) => ((r.any_lot || []).includes(c) ? 1 : 100);
 
   /** 合并各月文件。返回 {days, names, fac(code, 日期)} */
   function join(months) {
@@ -22,7 +23,43 @@
     const { commission: comm, stamp_tax: stamp, slippage: slip } = o, mf = o.min_fee || 0;
     const equity = (b, x) => b.cash + b.pos.reduce((t, p) => t + val(p, (x.px[p.code] || [])[1], T.fac(p.code, x.d)), 0);
 
+    /** 一直拿着的几只 ETF（r.fixed）：一开始各买一样多，以后不动。一年一次恢复比例时，多了各卖一点（b.trim = 要腾出多少钱），少了等别的几份转来现金再各买一点（b.top） */
+    function settleHold(b, r, x) {
+      const bad = (q) => !q || (q[2] || 0) & 4;
+      for (const s of b.sells) {
+        const q = x.px[s.code], L = lotOf(r, s.code);
+        if (bad(q)) { b.skipped.push({ date: x.d, code: s.code, what: "卖出", why: "没有成交，放弃" }); continue; }
+        b.pos.filter((p) => p.code === s.code).forEach((p) => {
+          const n = Math.floor((p.shares * s.part) / L) * L, f = T.fac(s.code, x.d);
+          if (n <= 0) return;
+          const gross = (n * q[0] * (1 - slip) * (ok(f) ? f : p.last_fac)) / p.buy_fac, fee = Math.max(gross * comm, mf), cost = (p.cost * n) / p.shares;        // ETF 没有印花税
+          b.cash += gross - fee; b.fees += fee; p.cost -= cost; p.shares -= n;
+          b.closed.push({ code: s.code, buy_date: p.buy_date, buy_px: p.buy_px, sell_date: x.d, sell_px: q[0], shares: n, days: x.i - p.buy_i + 1, pnl: gross - fee - cost, ret: (gross - fee) / cost - 1, exit: s.kind, exit_reason: s.reason });
+        });
+        b.pos = b.pos.filter((p) => p.shares > 0);
+      }
+      for (const s of b.buys) {
+        const q = x.px[s.code], L = lotOf(r, s.code);
+        if (bad(q)) { b.skipped.push({ date: x.d, code: s.code, what: "买入", why: "没有成交，明天再买" }); continue; }
+        const px = q[0] * (1 + slip), per = Math.min(s.amt, b.cash), sh = Math.floor((per - Math.max(mf, per * comm)) / px / L) * L;
+        if (sh <= 0) { b.skipped.push({ date: x.d, code: s.code, what: "买入", why: "钱不够买一手，放弃" }); continue; }
+        const amt = sh * px, fee = Math.max(amt * comm, mf), f = T.fac(s.code, x.d);
+        b.cash -= amt + fee; b.fees += fee;
+        b.pos.push({ code: s.code, buy_date: x.d, buy_i: x.i, buy_open: q[0], buy_px: px, shares: sh, cost: amt + fee, buy_fac: ok(f) ? f : 1, last_px: q[0], last_fac: ok(f) ? f : 1 });
+      }
+      b.sells = []; b.buys = []; b.trim = 0; b.top = false;
+      b.pos.forEach((p) => { const c = (x.px[p.code] || [])[1], f = T.fac(p.code, x.d); if (ok(c) && c > 0 && ok(f)) { p.last_px = c; p.last_fac = f; } });
+      const eq = equity(b, x);
+      b.nav.push([x.d, eq / b.capital, eq > 0 ? 1 - b.cash / eq : 0]);
+    }
+    function decideHold(b, r, x) {
+      const eq = equity(b, x), none = r.fixed.filter((c) => !b.pos.some((p) => p.code === c)), want = none.length ? none : b.top ? r.fixed : [];
+      if (b.trim > b.cash) b.sells = r.fixed.map((c) => ({ code: c, part: Math.min(1, (b.trim - b.cash) / (eq - b.cash)), kind: "恢复比例", reason: "一年一次恢复比例，各卖一点" }));
+      else b.buys = want.map((c) => ({ code: c, amt: Math.min(b.cash / want.length, eq / r.fixed.length), px: (x.px[c] || [])[1] }));
+    }
+
     function settle(b, r, x) {
+      if (r.fixed) return settleHold(b, r, x);
       const prev = b.nav[b.nav.length - 1][1] * b.capital, keep = [];
       for (const s of b.sells) {
         const p = b.pos.find((y) => y.code === s.code), q = x.px[s.code];
@@ -72,6 +109,7 @@
     }
 
     function decide(b, k, r, x) {
+      if (r.fixed) return decideHold(b, r, x);
       const held = new Map(b.pos.map((p) => [p.code, p])), out = new Set(b.sells.map((s) => s.code)), list = x.sig[k] || [];
       let cand;
       if (k === "AN") {
@@ -79,8 +117,8 @@
         if (target.length) held.forEach((p, c) => { if (!target.includes(c) && !out.has(c)) b.sells.push({ code: c, reason: `调仓：换手率排名跌出前 ${o.keep_rank} 名`, kind: "调仓" }); });
         cand = target.filter((c) => !held.has(c));
       } else if (r.keep_mult) {          // 简单做法：跌出前"只数 × 3"名才卖，空位按排名补；名单是空的就不买也不卖
-        const keep = r.slots * r.keep_mult, zone = list.slice(0, keep);
-        if (zone.length) held.forEach((p, c) => { if (!zone.includes(c) && !out.has(c)) b.sells.push({ code: c, reason: `调仓：排名跌出前 ${keep} 名`, kind: "调仓" }); });
+        const shut = list[0] === SHUT, keep = r.slots * r.keep_mult, zone = shut ? [] : list.slice(0, keep);
+        if (shut || zone.length) held.forEach((p, c) => { if (!zone.includes(c) && !out.has(c)) b.sells.push({ code: c, reason: shut ? "防火门关了：市场偏贵又跌破均线，清仓" : `调仓：排名跌出前 ${keep} 名`, kind: "调仓" }); });
         cand = zone.filter((c) => !held.has(c));
       } else {
         held.forEach((p, c) => {
@@ -113,12 +151,13 @@
   const addMonths = (d, n) => { const y = +d.slice(0, 4), m = +d.slice(5, 7) - 1 + n, t = new Date(Date.UTC(y, m, 1)), last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); t.setUTCDate(Math.min(+d.slice(8), last)); return t.toISOString().slice(0, 10); };
   const days = (a, b) => (Date.parse(b) - Date.parse(a)) / 864e5;
 
-  /** 从 start 那天收盘开始，用 cap 元按 rule 做。parts：{JS: 只数, ...}，一个 = 单策略，多个 = 组合（资金平分） */
+  /** 从 start 那天收盘开始，用 cap 元按 rule 做。parts：{JS: 只数, ...}，一个 = 单策略，多个 = 组合（资金平分，或按 o.split 的比例分） */
   function run(T, cap, start, parts, rules, o) {
     const from = T.days.findIndex((x) => x.d >= start), E = engine(T, rules, o), ks = Object.keys(parts);
     if (from < 0) return null;
     const d0 = T.days[from].d, bs = {}, combo = ks.length > 1, R = {};
-    ks.forEach((k) => { R[k] = { ...rules[k], slots: parts[k] }; bs[k] = newBook(k, cap / ks.length, d0); });
+    const W = o.split, part = (tot, k) => (W ? tot * W[k] : tot / ks.length);
+    ks.forEach((k) => { R[k] = { ...rules[k], slots: parts[k] }; bs[k] = newBook(k, part(cap, k), d0); });
     const nav = [[d0, 1, 0]], transfers = [];
     let reb = d0;
     T.days.slice(from).forEach((x, n) => {
@@ -129,13 +168,14 @@
           nav.push([x.d, tot / cap, 1 - ks.reduce((t, k) => t + bs[k].cash, 0) / tot]);
           const due = addMonths(reb, o.rebalance_months || 12);
           if (x.d >= due) {
-            const gap = Object.fromEntries(ks.map((k) => [k, eq[k] - tot / ks.length])), big = () => Math.max(...ks.map((k) => Math.abs(gap[k])));
+            const gap = Object.fromEntries(ks.map((k) => [k, eq[k] - part(tot, k)])), big = () => Math.max(...ks.map((k) => Math.abs(gap[k])));
             if (big() > 0.02 * tot) {
+              ks.forEach((k) => { if (R[k].fixed && gap[k] > bs[k].cash + 0.005 * tot) bs[k].trim = gap[k]; });          // ETF 多了：先卖出，明天有了现金再转
               const give = ks.filter((k) => gap[k] > 0).map((k) => [k, Math.min(gap[k], bs[k].cash)]), need = ks.filter((k) => gap[k] < 0).map((k) => [k, -gap[k]]);
               const sg = give.reduce((t, y) => t + y[1], 0), sn = need.reduce((t, y) => t + y[1], 0), amt = Math.min(sg, sn);
               if (amt > 0.001 * tot) {
                 const mv = give.map(([k, g]) => [k, (-amt * g) / sg]).concat(need.map(([k, g]) => [k, (amt * g) / sn]));
-                mv.forEach(([k, m]) => { bs[k].cash += m; bs[k].capital *= (eq[k] + m) / eq[k]; gap[k] += m; });
+                mv.forEach(([k, m]) => { bs[k].cash += m; bs[k].capital *= (eq[k] + m) / eq[k]; gap[k] += m; if (R[k].fixed && m > 0) bs[k].top = true; });
                 transfers.push({ date: x.d, ...Object.fromEntries(mv) });
               }
             }
@@ -152,6 +192,7 @@
   /** 明天要买的单子大约多少股（按收盘价估，实际按开盘价算） */
   function sizes(b, r, o) {
     const eq = b.nav[b.nav.length - 1][1] * b.capital, mf = o.min_fee || 0, out = [];
+    if (r.fixed) return b.buys.map((s) => { const per = Math.min(s.amt, b.cash), L = lotOf(r, s.code), sh = ok(s.px) && s.px > 0 ? Math.max(0, Math.floor((per - Math.max(mf, per * o.commission)) / (s.px * (1 + o.slippage)) / L) * L) : 0; return { ...s, shares: sh, amt: sh * (s.px || 0) }; });
     let cash = b.cash + b.sells.reduce((t, s) => { const p = b.pos.find((y) => y.code === s.code); return t + (p ? val(p) * 0.998 : 0); }, 0);
     b.buys.filter((s) => !s.backup).forEach((s) => {
       if (!ok(s.px) || s.px <= 0) { out.push({ ...s, shares: 0, amt: 0 }); return; }

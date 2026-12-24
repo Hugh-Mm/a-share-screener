@@ -23,7 +23,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from screener import abc_rules, anchor, duli, fundpanel, jingshui, paper, repair, score, simple, site_data, sources, store, strategy, tape  # noqa: E402
+from screener import abc_rules, anchor, duli, fundpanel, jingshui, machine, paper, repair, score, simple, site_data, sources, store, strategy, tape, valuation  # noqa: E402
 
 REPORTS = ROOT / "reports"
 
@@ -527,6 +527,29 @@ def main() -> int:
         print("简单做法计算失败，沿用上次的名单：", e)
     anchor_lists["simple"] = sp["list"]
 
+    # ---- 新做法（2026-12-24 加，只进纸上账户和测试区）：防火门、机器选股、黄金和标普500和国债 ETF。出错只影响它们自己，不耽误其他账户结算
+    extra, new_out, etf, etf_fac = {}, None, pd.DataFrame(), pd.Series(dtype=float)
+    try:
+        keep = mode == "close" and not args.no_save
+        if keep:
+            valuation.update(today, valuation.median_pb(w["close"], qfq))
+        gate = valuation.state(today, not bool(mkt["ok"]))
+        door = valuation.door(sp["last_rebalance"], gate["shut"], save=keep)
+        ml = machine.load()
+        if keep:
+            ml = machine.update(ml, today, list(pl.index), w, qfq, fund, cfg, gate["shut"])
+        E_ = cfg["paper"]["plan"]["extra"]["etf"]
+        etf = sources.quotes(list(E_)).set_index("code")
+        for c, r in etf.iterrows():                             # ETF 分红、拆分：昨收和上次记的收盘价对不上，就是除权
+            d0, f0, p0 = tape.last_factor(c)
+            ex = d0 == f"{dates[-1]:%Y-%m-%d}" and p0 and r["prev_close"] > 0 and abs(p0 / r["prev_close"] - 1) > 0.002
+            etf_fac[c] = f0 * p0 / r["prev_close"] if ex else f0
+        extra = {"FD": [machine.CASH] if door["shut"] else sp["list"], "ML": machine.signal(ml), "ETF": list(etf.index)}
+        new_out = paper.clean({"gate": gate, "door": door, "machine": {"last": ml["last_rebalance"], "next": machine.next_date(ml, cfg), "shut": ml.get("shut"), "pool": ml.get("pool"), "list": ml["list"]},
+                               "etf": [{"code": c, "name": E_[c], "price": float(r["price"]), "chg": float(r["price"] / r["prev_close"] - 1), "fac": float(etf_fac[c])} for c, r in etf.iterrows()]})
+    except Exception as e:
+        print("新做法计算失败（不影响其他账户）：", e)
+
     # ---- 独立思考（大盘恐慌时买"业绩改善 + 前期跌得多"的股票）
     dl_out, dl_buy = None, []
     try:
@@ -579,9 +602,13 @@ def main() -> int:
             qi.loc[qi["dt"].dt.normalize() != today, "volume"] = 0       # 行情还是以前日期的：当天没有交易，不能按旧的开盘价成交
             paper.settle(st, day, qi, fac_now, cfg, ctx)
             paper.remember(st, day, lists, anchor_lists)
-            tape.append(day, lists, anchor_lists, qi, fac_now, names, w["close"].index, float(idx_close.iloc[-1]))
+            tape.append(day, lists, anchor_lists, pd.concat([qi, etf]), pd.concat([fac_now, etf_fac]), {**names.to_dict(), **cfg["paper"]["plan"]["extra"]["etf"]}, w["close"].index, float(idx_close.iloc[-1]), extra)
             paper.decide(st, day, lists, anchor_lists, qi, fac_now, cfg, ctx)
             paper.save(st)
+        if mode == "close" and not args.no_save and st.get("settled") == day:     # 今天已经结算过，但新做法的名单当时没算出来：补进每日记录
+            added = tape.fill(day, extra, pd.concat([qi, etf]), pd.concat([fac_now, etf_fac]), {**names.to_dict(), **cfg["paper"]["plan"]["extra"]["etf"]})
+            if added:
+                print("每日记录补上：", "、".join(added))
         if st.get("books"):
             paper_out = paper.summary(st, qi, fac_now, cfg, ctx, day)
             paper_out["simple"] = {"last": sp["last_rebalance"], "next": simple.next_date(sp, cfg)}
@@ -597,7 +624,7 @@ def main() -> int:
                         flows=flows, buy_codes=buy_codes, watch_codes=watch_codes, notes=notes, mlabel=mlabel,
                         cfg=cfg, fund=fund, extras=extras, finfo=finfo, turn_codes=turn_codes, fc_codes=fc_codes,
                         strat=strat, anchor=anchor_out, jingshui=js_out, duli=dl_out, paper=paper_out,
-                        indices=indices, abc=abc_out, scores=scores)
+                        indices=indices, abc=abc_out, scores=scores, new=new_out)
     except Exception as e:
         print("仪表盘数据生成失败：", e)
 

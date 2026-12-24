@@ -137,6 +137,17 @@ simple:
   every_weeks: 4
   max_gap_days: 31
 
+# 机器选股：40 个量价和财报指标打分，每 4 周换一次。只进纸上账户和测试区（2026-12-24 加）。见 screener/machine.py、reports/ideas_20261224.md
+machine:
+  name: 机器选股
+  model: pick_20261224     # data/models/ 里的模型文件，用到 2026-12 为止的数据训练，给 2027 年用；每年底重新训练一次（scripts/ideas.py model）
+  list: 60
+  slots: 10
+  keep_mult: 3             # 跌出前 30 名才卖
+  rebalance_weekday: 4
+  every_weeks: 4
+  max_gap_days: 31
+
 # 静水回踩：因子池（低波动 + 低换手 + 低 PB 排名前 10%）里的完整版新版 A 信号。见 screener/jingshui.py
 jingshui:
   name: 静水回踩
@@ -190,6 +201,15 @@ paper:
     pause_drawdown: 0.25     # 账户从最高点回撤 25% 时暂停买入，先核对实盘和回测
     freeze: {since: "2026-12-23", until: "2027-06-22"}    # 规则冻结期：期间只修错，不改选股和买卖规则
     fixed: {capital: 50000, start: "2026-12-23"}          # "纸上账户"页第一栏：每种做法各 5 万，从这天收盘开始一直记（用户 2026-12-24 要求）；网页按每日记录算，改了起始日之前的成绩就没了
+    extra:                   # 新做法，也各 5 万，放在同一栏（用户 2026-12-24 要求测试结果放纸上账户或测试区，"今天"页不换）。依据 reports/ideas_20261224.md
+      start: "2026-12-24"
+      etf: {sh518880: 黄金ETF, sh513500: 标普500ETF, sh511010: 国债ETF}
+      any_lot: [sh511010]    # 国债 ETF 一手约 1.4 万，小账户买不起；按场外的国债指数基金算（1 份起买），涨跌用这只 ETF
+      books:
+        HF: {name: 一半股票一半分散, parts: {A: 3, FD: 3, ETF: 3}, split: {A: 0.25, FD: 0.25, ETF: 0.5}, about: "一半钱买股票：A 低波回调 3 只、带防火门的简单做法 3 只；另一半平分给黄金、标普500、国债。每 12 个月恢复一次比例"}
+        HB: {name: 一半股票一半国债, parts: {A: 3, FD: 3, BD: 1}, split: {A: 0.25, FD: 0.25, BD: 0.5}, about: "一半钱买股票：A 低波回调 3 只、带防火门的简单做法 3 只；另一半买国债。每 12 个月恢复一次比例"}
+        AS: {name: A 加简单做法, parts: {A: 5, SP: 5}, about: "资金平分成 2 份：A 低波回调 5 只、简单做法 5 只；每 12 个月重新平分一次"}
+        ML: {name: 机器选股, parts: {ML: 10}}
   small:                     # 2 万元小账户：每种规则各一个，看小资金做出来差多少（2026-12-23 加，回测见 reports/small_2w.md）
     capital: 20000
     min_fee: 5               # 佣金每笔最低 5 元

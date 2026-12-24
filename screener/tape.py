@@ -5,6 +5,7 @@
      {"d": 日期, "i": 第几个交易日（只用来算隔了几天）, "idx": 沪深300 收盘, "sig": {"JS": [...], "DL": [...], "AN": [...], "SP": [...], "A": [...], "B": [...], "C": [...]},
       "px": {代码: [开盘, 收盘] 或 [开盘, 收盘, 标记]}}]}
 标记：1 = 开盘涨停买不进，2 = 一字跌停卖不出，4 = 当天没有成交。
+2026-12-24 起 sig 里多三种，给新做法的纸上账户用：FD = 带防火门的简单做法，ML = 机器选股（名单是 ["清仓"] 时表示防火门关着），ETF = 黄金、标普500、国债（只为了记价格）。
 价格记的是信号里出现过的股票，出现后再跟踪 KEEP 个交易日（最长的持有期是 60 天，留了余量）。
 """
 from __future__ import annotations
@@ -27,6 +28,10 @@ def _num(x, nd):
     except (TypeError, ValueError):
         return None
     return round(x, nd) if math.isfinite(x) else None
+
+
+def _codes(sig: dict) -> set:
+    return {c for v in sig.values() for c in v if c != "清仓"}
 
 
 def signals(lists: dict, anchor_lists: dict) -> dict:
@@ -63,22 +68,8 @@ def months() -> list[str]:
     return sorted(p.stem for p in DIR.glob("*.json")) if DIR.exists() else []
 
 
-def append(day: str, lists: dict, anchor_lists: dict, qi: pd.DataFrame, fac: pd.Series, names, trade_days: pd.DatetimeIndex, idx: float) -> bool:
-    """收盘后记一天。同一天只记第一次。返回是否新记了。"""
-    ms = months()
-    recent = []
-    for m in ms[-6:]:
-        recent += json.loads((DIR / f"{m}.json").read_text(encoding="utf-8"))["days"]
-    if recent and recent[-1]["d"] >= day:
-        return False
-    sig = signals(lists, anchor_lists)
-    codes = set().union(*sig.values(), *(c for r in recent[-KEEP:] for c in r["sig"].values()))
-    f = DIR / f"{day[:7]}.json"
-    book = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {"names": {}, "fac": {}, "days": []}
-    # 序号接着上一条往后数。不能直接数 trade_days 有多少天：它只含最近 620 天，每天滚动，数出来天天一样
-    n = trade_days <= pd.Timestamp(day)
-    i = recent[-1]["i"] + int((n & (trade_days > pd.Timestamp(recent[-1]["d"]))).sum()) if recent else int(n.sum())
-    book["days"].append(entry(day, i, idx, sig, sorted(codes), qi))
+def _note(book: dict, day: str, codes, fac, names) -> None:
+    """记下这些股票的复权因子（变了才记）和名称。"""
     for c in sorted(codes):
         v = _num(fac.get(c), 8)
         h = book["fac"].setdefault(c, [])
@@ -86,6 +77,55 @@ def append(day: str, lists: dict, anchor_lists: dict, qi: pd.DataFrame, fac: pd.
             h.append([day, v])
         if names.get(c):
             book["names"][c] = names.get(c)
+
+
+def fill(day: str, extra: dict, qi: pd.DataFrame, fac: pd.Series, names) -> list[str]:
+    """当天已经记过，后来才算出来的名单（新做法）补进去；已经有的一律不改。返回补了哪几种。"""
+    f = DIR / f"{day[:7]}.json"
+    if not f.exists():
+        return []
+    book = json.loads(f.read_text(encoding="utf-8"))
+    x = book["days"][-1] if book["days"] else {}
+    new = {k: list(v) for k, v in extra.items() if v and k not in x.get("sig", {})}
+    if x.get("d") != day or not new:
+        return []
+    for c in sorted(_codes(new) - set(x["px"])):
+        r = row(qi.loc[c]) if c in qi.index else None
+        if r:
+            x["px"][c] = r
+    x["sig"].update(new)
+    _note(book, day, _codes(new), fac, names)
+    f.write_text(json.dumps(book, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    return list(new)
+
+
+def last_factor(code: str) -> tuple[str | None, float, float | None]:
+    """上一次记的 (日期, 复权因子, 收盘价)，给 ETF 算因子用。没记过就是 (None, 1.0, None)。"""
+    for m in months()[::-1][:4]:
+        book = json.loads((DIR / f"{m}.json").read_text(encoding="utf-8"))
+        for x in book["days"][::-1]:
+            if code in x["px"]:
+                return x["d"], (book["fac"].get(code) or [[None, 1.0]])[-1][1], x["px"][code][1]
+    return None, 1.0, None
+
+
+def append(day: str, lists: dict, anchor_lists: dict, qi: pd.DataFrame, fac: pd.Series, names, trade_days: pd.DatetimeIndex, idx: float, extra: dict | None = None) -> bool:
+    """收盘后记一天。同一天只记第一次。extra：新做法的名单。返回是否新记了。"""
+    ms = months()
+    recent = []
+    for m in ms[-6:]:
+        recent += json.loads((DIR / f"{m}.json").read_text(encoding="utf-8"))["days"]
+    if recent and recent[-1]["d"] >= day:
+        return False
+    sig = {**signals(lists, anchor_lists), **{k: list(v) for k, v in (extra or {}).items() if v}}
+    codes = _codes(sig).union(*(_codes(r["sig"]) for r in recent[-KEEP:]))
+    f = DIR / f"{day[:7]}.json"
+    book = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {"names": {}, "fac": {}, "days": []}
+    # 序号接着上一条往后数。不能直接数 trade_days 有多少天：它只含最近 620 天，每天滚动，数出来天天一样
+    n = trade_days <= pd.Timestamp(day)
+    i = recent[-1]["i"] + int((n & (trade_days > pd.Timestamp(recent[-1]["d"]))).sum()) if recent else int(n.sum())
+    book["days"].append(entry(day, i, idx, sig, sorted(codes), qi))
+    _note(book, day, codes, fac, names)
     DIR.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(book, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     return True

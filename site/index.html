@@ -48,8 +48,27 @@
 
     <!-- 测试区（原规则、A/B/C：只观察） -->
     <section id="tab-signals" class="tab">
-      <div class="note"><b>测试区</b>：标准 A、B、C 从 2026-12-23 起换成新规则，先观察，<b>不作为买入提示</b>。回测收益是从很多搭配里挑出来的，实际要打折看，详见“回测”页和
-        <a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/abc_mix.md">搭配测试</a>。</div>
+      <div class="note"><b>测试区</b>：这里的做法都在观察，<b>不作为买入提示</b>；“今天”页仍然跟三策略组合。新做法从 2026-12-24 收盘开始，各用 5 万元记账，成绩看<a href="#paper">纸上账户</a>。</div>
+      <div id="mix-box" hidden>
+      <h2>新做法：一半股票，一半放到别处</h2>
+      <p class="hint">试了 10 个新方向、35 种做法（机器学习、小市值、高股息、可转债、换成交方式……），规则和及格标准都先写定。<b>最管用的不是换选股方法，是别把钱全放在 A 股。</b></p>
+      <div class="tbl-wrap"><table id="mix"></table></div>
+      <p class="hint after">5 万元账户，一年恢复一次比例。“股票”是 A 低波回调和简单做法平分，“分散”是黄金、标普500、国债平分，用 A 股账户能买的 ETF（上市以前用指数代替）；国债 ETF 一手约 1.4 万，小账户按场外的国债指数基金算。后两行的简单做法带“防火门”：市净率中位数高于历史中位数（只算 2016 年底以前上市的股票，前后才可比）、沪深300 又在 20 周均线下方时，调仓日清仓；现在市场便宜，不会触发。这个搭法是看完结果才拼的，成绩从 2026-12-24 收盘开始往前记，看<a href="#paper">纸上账户</a>。<a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/ideas_20261224.md">完整报告</a></p>
+      </div>
+      <div id="ml-box" hidden>
+      <h2>新做法：机器选股</h2>
+      <p class="hint" id="ml-hint"></p>
+      <div class="tbl-wrap"><table id="ml"></table></div>
+      <details class="watch"><summary>第 11~30 名：手里有的先不卖，前面买不进时往后补</summary><div class="tbl-wrap"><table id="ml2"></table></div></details>
+      </div>
+      <div id="tests-box" hidden>
+      <h2>试过的新方向</h2>
+      <p class="hint">每格是年化和最大回撤，5 万元账户。规则和及格标准都先写定再看结果，前两段是挑规则时没见过的年份。<a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/ideas_20261224.md">完整报告</a></p>
+      <div class="tbl-wrap"><table id="tests"></table></div>
+      <p class="hint after"><b>更早的一轮</b>：先写定 11 种改法和及格标准，再看结果，分三段时间考。<b>没有一种三段都更好</b>，所以规则没有改。最接近的是给简单做法加一项低市盈率：2011 年以后每年多 1.3~2.4 个点，2007–2010 年没有帮助。A、B、C 里的“沪深300 低于 20 周均线就不开新仓”每段都有用；但加到三策略组合上，2017 年以后每年从 +12.7% 掉到 +5.8%，所以也没有加。<a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/optimize_20261224.md">完整报告</a></p>
+      </div>
+      <h2>标准 A、B、C</h2>
+      <p class="hint">2026-12-23 起换成新规则，先观察。回测收益是从很多搭配里挑出来的，实际要打折看，详见“回测”页和<a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/abc_mix.md">搭配测试</a>。</p>
       <div class="tiles" id="tiles"></div>
       <div class="note" id="bt-warn"></div>
       <div id="strats"></div>
@@ -106,7 +125,7 @@
     <!-- 纸上交易 -->
     <section id="tab-paper" class="tab">
       <h2>纸上账户</h2>
-      <p class="hint">“今天”页跟的是<b>三策略组合</b>。<b>两策略组合</b>（去掉静水回踩）是候选；<b>简单做法</b>是对照，不挑买点，只买冷清便宜的股票。三个从同一天开始比，2027-06-22 再决定要不要换。每天收盘结算。</p>
+      <p class="hint">“今天”页跟的是<b>三策略组合</b>。<b>两策略组合</b>（去掉静水回踩）是候选；<b>简单做法</b>是对照，不挑买点，只买冷清便宜的股票。三个从同一天开始比，2027-06-22 再决定要不要换。标着“测试”的只是观察。每天收盘结算。</p>
       <div class="seg" id="pp-group" role="tablist" aria-label="起始资金">
         <button role="tab" data-g="fixed">每个 5 万元</button>
         <button role="tab" data-g="mine">自己填金额</button>
@@ -333,16 +352,6 @@
       <p class="hint">小账户只买主板、每笔最低 5 元佣金，2007 年至今连起来算。<b>没见过的十年里，没有一种做法明显赢过随便买</b>（差距都可能是碰巧）。最好的 A 低波回调，也会亏掉四成、将近五年不回本。</p>
       <div class="tbl-wrap"><table id="risk"></table></div>
       <p class="hint after">“多久没回本”是两次创新高之间最长隔几年；“拿 3 年亏钱”是每个月都当一次起点，拿满 3 年还亏的比例；“最惨一笔”是亏得最多的一笔交易，这些规则都没有止损；“运气”是同样的规则买到不同股票，20 年年化会落在哪。随便买不扣成本。<a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/risk_20261224.md">详细报告</a></p>
-      </div>
-      <div id="mix-box" hidden>
-      <h2>怎么把风险降一半</h2>
-      <p class="hint">试了 10 个新方向、35 种做法（机器学习、小市值、高股息、可转债、换成交方式……），规则和及格标准都先写定。<b>最管用的不是换选股方法，是别把钱全放在 A 股。</b></p>
-      <div class="tbl-wrap"><table id="mix"></table></div>
-      <p class="hint after">5 万元账户，一年恢复一次比例。“股票”是 A 低波回调和简单做法平分，“分散”是黄金、标普500、国债平分，都用 A 股账户能买的 ETF（上市以前用指数代替）。后两行的简单做法带“防火门”：全市场市净率高于历史中位数、沪深300 又在 20 周均线下方时，调仓日清仓；现在市场便宜，不会触发。这个搭法是看完结果才拼的，以后只能往前记。<a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/ideas_20261224.md">完整报告</a></p>
-      </div>
-      <div class="oos-box" hidden>
-      <h2>优化测试（2026-12-24）</h2>
-      <p class="hint">先写定 11 种改法和及格标准，再看结果，分三段时间考。<b>没有一种三段都更好</b>，所以规则没有改。最接近的是给简单做法加一项低市盈率：2011 年以后每年多 1.3~2.4 个点，2007–2010 年没有帮助。A、B、C 里的“沪深300 低于 20 周均线就不开新仓”每段都有用；但加到三策略组合上，2017 年以后每年从 +12.7% 掉到 +5.8%，所以也没有加。<a href="https://github.com/Hugh-Mm/a-share-screener/blob/main/reports/optimize_20261224.md">完整报告</a></p>
       </div>
       <div id="starts-box" hidden>
       <h2>换个起点会怎样</h2>

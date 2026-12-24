@@ -330,6 +330,10 @@ def plan_cfg(cfg: dict) -> dict:
     rules = {k: {"name": b["name"], "slots": b.get("slots") or cfg["anchor"]["hold"], "take_profit": b.get("take_profit"), "max_days": b.get("max_days"), "round": bool(b.get("round"))}
              for k, b in P["books"].items()}
     rules["SP"] |= {"slots": simple.slots(float(P["capital"]), cfg), "by_cap": cfg["simple"]["by_cap"], "keep_mult": cfg["simple"]["keep_mult"]}
+    if P["plan"].get("extra"):                                  # 新做法的几份资金（只在网页上按每日记录算，这里不记账）
+        E = P["plan"]["extra"]
+        rules |= {"FD": {"name": "简单做法（防火门）", "keep_mult": cfg["simple"]["keep_mult"]}, "ML": {"name": cfg["machine"]["name"], "slots": cfg["machine"]["slots"], "keep_mult": cfg["machine"]["keep_mult"]},
+                  "ETF": {"name": "黄金、标普500、国债", "fixed": list(E["etf"]), "any_lot": E["any_lot"]}, "BD": {"name": "国债", "fixed": list(E["any_lot"]), "any_lot": E["any_lot"]}}
     return {**P["plan"], "rules": rules, "keep_rank": cfg["anchor"]["keep_rank"], "rebalance_months": P["combos"]["MX"].get("rebalance_months") or 12, "take_profit": P["books"]["JS"]["take_profit"], "js_days": P["books"]["JS"]["max_days"], "dl_days": P["books"]["DL"]["max_days"],
             "commission": bc["commission"], "stamp_tax": bc["stamp_tax"], "slippage": bc["slippage"]}
 

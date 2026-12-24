@@ -40,6 +40,10 @@
 - **简单做法**（同一天开始，对照用）：不挑买点，按低波动、低换手、低市净率三项排名，每 4 周看一次，跌出前"只数 × 3"名才换；100 万拿 20 只，钱少时只数更少（`screener/simple.py`）。
   回测：2007–2010 年化 +27.8% / −63%，2011–2016 +10.6% / −35%，2017 至今 +7.6% / −24%。规则没有挑过参数，不能拿来调。
 - **每个 5 万元**（第一栏）：9 种做法各 5 万，从 2026-12-23 收盘开始一直记，全部列出来（`config.yaml` 的 `paper.plan.fixed`，网页按每日记录算，和"自己填金额"同一套程序）。
+  另有 4 个**新做法**（标"测试"，从 2026-12-24 收盘开始，`paper.plan.extra`）：一半股票一半分散、一半股票一半国债、A 加简单做法、机器选股。依据和更正见 [`reports/ideas_20261224.md`](reports/ideas_20261224.md)。
+  - 机器选股：`screener/machine.py`，模型在 `data/models/`，每 4 周打一次分，状态在 `data/portfolio/machine.json`；不用装 lightgbm。每年底用 `scripts/ideas.py model` 重新训练。
+  - 防火门：`screener/valuation.py`，每月市净率中位数在 `data/meta/pb_median.csv`，状态在 `data/portfolio/door.json`。
+  - 测试：`python scripts/test_new.py`、`node scripts/test_mix.js`；和回测对照：`python scripts/live_vs_backtest.py run 8 3 ML`。
 - **自己填金额**：网页上填任意金额（3000 元以上）和起始日，浏览器按每天收盘的公开记录把 9 种规则重算一遍，给出推荐买卖、股数、持仓和收益；金额不上传。
   计算在 `site/sim.js`，规则逐条照 `screener/paper.py`，改了其中一个要同步改另一个，并核对：`python scripts/sim_replay.py /tmp/s.json && node scripts/test_sim.js /tmp/s.json`。
   每日记录在 `data/portfolio/tape/`（`screener/tape.py`），一个月一个文件，只追加：当天各规则的信号，和这些股票的开盘价、收盘价、涨跌停标记。
