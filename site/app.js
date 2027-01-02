@@ -15,6 +15,7 @@
   let ID = null;         // ideas.json：把一半钱放到别处
   let MR = null;         // machine_rules.json：机器选股的规则逐条测试
   let OR = null;         // other_rules.json：同样的三条改法用到其他做法上
+  let CR = null;         // capital_rows.json：本金 5 万到 50 万，每种做法的表现
   let S = [];            // 全部股票（对象）
   const byCode = new Map();
 
@@ -110,7 +111,7 @@
       $("#meta").textContent = "数据加载失败：" + e;
       return;
     }
-    [BT, BM, RK, ID, MR, OR] = await Promise.all(["backtest", "backtest_main", "risk", "ideas", "machine_rules", "other_rules"].map((f) => fetch(`data/${f}.json`, { cache: "no-cache" }).then((x) => (x.ok ? x.json() : null)).catch(() => null)));
+    [BT, BM, RK, ID, MR, OR, CR] = await Promise.all(["backtest", "backtest_main", "risk", "ideas", "machine_rules", "other_rules", "capital_rows"].map((f) => fetch(`data/${f}.json`, { cache: "no-cache" }).then((x) => (x.ok ? x.json() : null)).catch(() => null)));
     S = D.rows.map((r) => Object.fromEntries(D.cols.map((c, i) => [c, r[i]])));
     (D.halt || []).concat(S).forEach((s) => byCode.set(s.code, s));       // 停牌的也要能查到名字和停牌前的价格
     ((D.new || {}).etf || []).forEach((s) => byCode.set(s.code, { ...s, etf: true, industry: "ETF" }));
@@ -677,11 +678,22 @@
     table($("#or"), [{ k: "name", t: "做法", left: true }, { k: key("now", "all"), t: "2008–2026 现在", f: two("now", "all", "dd") }, { k: key("new", "all"), t: "三条都改", f: two("new", "all", "dd") }, { k: key("now", "a2"), t: "2017–2026 现在", f: two("now", "a2", "d2") },
       { k: key("new", "a2"), t: "三条都改", f: two("new", "a2", "d2") }, { k: key("new", "y"), t: "2026 年（改后）", f: (r) => pct(r.new.y, 1) }, { k: "say", t: "三条有没有用", left: true }], rows);
   }
+  /** 本金从 5 万到 50 万 */
+  function drawCapRows() {
+    $("#cr-box").hidden = !CR;
+    if (!CR) return;
+    const flat = (x) => x.map((r) => ({ name: r.name, ...Object.fromEntries(r.by.flatMap((q, i) => [[`all${i}`, q.all], [`a2${i}`, q.a2]])), by: r.by })), rows = flat(CR.rows);
+    const cols = (k, d) => [{ k: "name", t: "做法", left: true }, ...CR.caps.map((c, i) => ({ k: k + i, t: `${c / 10000} 万`, f: (r) => `${pct(r.by[i][k], 1)} / ${pct(r.by[i][d], 0)}` }))];
+    table($("#cr"), cols("all", "dd"), rows);
+    table($("#cr2"), cols("a2", "d2"), rows);
+    table($("#cr3"), cols("all", "dd"), flat(CR.main));
+  }
   function renderStrats() {
     drawMix();
     drawMachine();
     drawRules();
     drawOtherRules();
+    drawCapRows();
     drawTests();
     const st = D.strategies || {}, A = D.abc || {};
     const ks = Object.keys(st);

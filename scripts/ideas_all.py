@@ -4,6 +4,7 @@
     python scripts/ideas_all.py lists full|old|pre     # 其余做法的两套名单。现在的门槛那套必须和正式名单逐个一样，不一样就报错
     python scripts/ideas_all.py run full|old|pre       # 每种做法 × 5 种规则 × 40 次运气
     python scripts/ideas_all.py show                   # 汇总；write 写网页用的 reports/other_rules.json
+    python scripts/ideas_all.py caps full|old|pre      # 本金 5 万到 50 万，算上冲击成本；capshow 汇总并写 reports/capital_rows.json
 机器选股那几行用 ideas_rules.py 的名单和账户（先跑过它的 lists、seeds、seeds_amt、amount、whole）。
 """
 from __future__ import annotations
@@ -147,7 +148,7 @@ def lists(kind):
     for lab in out:
         out[lab] |= A[lab]
     lu = np.nan_to_num(ideas.FEAT["涨停次数20"](X).values) > 0
-    pd.to_pickle(dict(L=out, lu=lu), OUT / f"all_{kind}.pkl", protocol=4)
+    pd.to_pickle(dict(L=out, lu=lu, amt=amt.astype(np.float32), vol=np.asarray(K["vol20"], np.float32)), OUT / f"all_{kind}.pkl", protocol=4)
     cnt = lambda x: sum(map(len, x.values()))  # noqa: E731
     only = lambda k, n: float(np.mean([len(set(out["low"][k][t][:n]) - set(out["now"][k][t][:n])) / n for t in out["low"][k]]))  # noqa: E731
     print(kind, "名单和正式的逐个一样。静水信号", (cnt(out["now"]["JS"]), cnt(out["low"]["JS"])), "；门槛降低后，前几名里换掉的：", {"压舱石前 3": f"{only('AN', 3):.0%}", "简单做法前 10": f"{only('SP', 10):.0%}", "独立思考前 5": f"{only('DL', 5):.0%}"}, f"{time.time() - t0:.0f}s", flush=True)
@@ -155,13 +156,16 @@ def lists(kind):
 
 # ---------------------------------------------------------------- 账户
 
-def sim(parts, cap, i, S, o, keep=None, lu=None):
-    """和 ideas.sim 一样的账户，多两个开关：tp30（涨 30% 就卖；定期调仓的马上从最近一次名单里补下一名）、lu（哪些股票近 20 天有过涨停，不买）。S：{做法: {天: 名单}}。keep：这次运气里能买的股票。"""
+def sim(parts, cap, i, S, o, keep=None, lu=None, total=None, slip=None):
+    """和 ideas.sim 一样的账户，多两个开关：tp30（涨 30% 就卖；定期调仓的马上从最近一次名单里补下一名）、lu（哪些股票近 20 天有过涨停，不买）。S：{做法: {天: 名单}}。keep：这次运气里能买的股票。
+    total：整个账户多少钱（决定能不能买创业板、科创板），不给就是 cap。slip(t, j, 金额)：这次买卖比开盘价差多少，不给就一律 0.1%。"""
     G = ct.G
     O, C, H, F, lim, s0, star, gem = (G[k] for k in ("O", "C", "H", "F", "lim", "s0", "star", "gem"))
     n, rng, wk = len(O), np.random.default_rng(abs(i)), set(G["wk"][i % 4::4])
-    right = ~star & ~gem if cap < 1e5 else ~star if cap < 5e5 else np.ones(len(star), bool)
+    acc = total or cap
+    right = ~star & ~gem if acc < 1e5 else ~star if acc < 5e5 else np.ones(len(star), bool)
     SL, ST, CM, MF = ct.SL, ct.ST, ct.CM, ct.MF
+    gap = slip or (lambda *_: SL)
     fee = lambda x: max(x * CM, MF)  # noqa: E731
     P = [dict(ct.RULE.get(k, {}), k=k, slots=s, cash=cap / len(parts), pos={}, sell=set(), buy=[], zone=[], out=set()) for k, s in parts.items()]
     for q in P:
@@ -177,7 +181,8 @@ def sim(parts, cap, i, S, o, keep=None, lu=None):
                 for j in list(q["sell"]):
                     if not np.isfinite(O[t, j]) or H[t, j] <= C[t - 1, j] * (1 - lim[j] + .003):
                         continue
-                    x = val(q["pos"].pop(j), j, t, O) * (1 - SL)
+                    x = val(q["pos"].pop(j), j, t, O)
+                    x = x * (1 - gap(t, j, x))
                     q["cash"] += x - fee(x) - x * ST
                     q["sell"].discard(j)
                     if "log" in o:
@@ -187,7 +192,8 @@ def sim(parts, cap, i, S, o, keep=None, lu=None):
                         break
                     if j in q["pos"] or not np.isfinite(O[t, j]) or O[t, j] >= C[t - 1, j] * (1 + lim[j] - .003):
                         continue
-                    px, per = O[t, j] / F[t, j] * (1 + SL), min(pe / q["slots"], q["cash"])
+                    per = min(pe / q["slots"], q["cash"])
+                    px = O[t, j] / F[t, j] * (1 + gap(t, j, per))
                     sh = int((per - max(per * CM, MF)) / px // 100 * 100)
                     if sh < (200 if star[j] else 100):
                         continue
@@ -222,6 +228,8 @@ def sim(parts, cap, i, S, o, keep=None, lu=None):
                         r = r[keep[r]]
                     if lu is not None:
                         r = r[~lu[t, r] | np.isin(r, list(q["pos"]))]                 # 手里已有的不受影响
+                    if q["k"] == "ML" and o.get("low"):
+                        r = r[(_amt[t, r] >= LOW) | np.isin(r, list(q["pos"]))]        # 机器的名单是没有门槛的股票池训练的，在这里套 1000 万
                     zone = r[:9] if q["k"] == "AN" else r[:30] if q["k"] == "ML" else r[:3 * q["slots"]]
                     q["sell"] |= {j for j in q["pos"] if j not in set(zone)}
                     q["zone"], q["out"] = zone, set()
@@ -300,6 +308,83 @@ def run(kind):
     for (a, w, _), r in zip(J, R):
         out.setdefault((a, w), []).append(r)
     pd.to_pickle(dict(d=d[G["s0"]:], out={k: (np.array([x[0] for x in v]), float(np.mean([x[1] for x in v])) / y) for k, v in out.items()}), OUT / f"all_run_{kind}.pkl", protocol=4)
+    print(kind, len(J), "次", f"{time.time() - t0:.0f}s", flush=True)
+
+
+# ---------------------------------------------------------------- 不同本金（方案写在 reports/capital_20270102.md 第一节）
+
+CAPS = (50000, 100000, 200000, 300000, 400000, 500000)
+CAPN = ["静水回踩", "独立思考", "压舱石", "简单做法", "A 低波回调", "B 调整转阳", "C 横盘放量", "三策略组合", "两策略组合", "A 加简单做法", "股票那一半", "机器选股", "机器 3 只", "机器 5 只", "机器 10 只"]
+
+
+def parts_of(a, T):
+    """这个本金下买哪几份、每份几只，股票部分一共多少钱。"""
+    by = lambda x: [n for c, n in ct.SP_BY if x >= c][-1]  # noqa: E731
+    S = ct.BIG if T >= 100000 else ct.SMALL
+    if a in ("静水回踩", "独立思考", "压舱石", "A 低波回调", "B 调整转阳", "C 横盘放量", "机器选股"):
+        return ACC[a][0], T
+    return {"简单做法": ({"SP": by(T)}, T), "三策略组合": (dict(S), T), "两策略组合": ({k: S[k] for k in ("DL", "AN")}, T), "A 加简单做法": ({"A": 5, "SP": by(T / 2)}, T),
+            "股票那一半": ({"A": 3 if T / 4 < 20000 else 5, "FD": by(T / 4)}, T / 2), "机器 3 只": ({"ML": 3}, T * 2 / 3), "机器 5 只": ({"ML": 5}, T * 2 / 3), "机器 10 只": ({"ML": 10}, T * 2 / 3)}[a]
+
+
+def _gap(t, j, x):
+    """平方根公式：0.05% + 日波动 × √(金额 ÷ 日均成交额)，最低 0.1%。用前一天收盘就知道的数。"""
+    v = .0005 + _vol[t - 1, j] * (x / _amt[t - 1, j]) ** .5 if _amt[t - 1, j] > 0 else np.nan
+    return max(.001, v) if v == v else .005                                       # 没有数据的（刚复牌）按 0.5%
+
+
+SHOW = {"机器选股": "三条都改", "机器 3 只": "三条都改", "机器 10 只": "三条都改"}                # 其他做法用现在的规则
+
+
+def _capjob(x):
+    a, w, T, i, acc = x if len(x) == 5 else (*x, x[2])                              # acc：按多大的账户决定能买哪些板块
+    parts, cap = parts_of(a, T)
+    o, low = WAYS[w], "low" if WAYS[w].get("low") else "now"
+    S = {"ML": _R[low][i // 4 % 3]} if "ML" in parts else _S[low]
+    c, nb = sim(parts, cap, i, S, o, keep=_M["keep"][i // 4], lu=_lu if o.get("nolu") else None, total=acc, slip=_gap)
+    return c.astype(np.float32), nb
+
+
+def boards(kind):
+    """补充（看过 caps 的结果以后才加的）：只买主板、或者 50 万时不买科创板，会差多少。"""
+    d = capready(kind)
+    J = [(a, SHOW.get(a, "现在"), T, i, acc) for a in CAPN if a != "机器 5 只" for T in CAPS[1:] for acc in ((50000,) if T < 500000 else (50000, 400000)) for i in range(40)]
+    with mp.get_context("fork").Pool(4) as pool:
+        R = pool.map(_capjob, J, chunksize=8)
+    out = {}
+    for (a, w, T, _, acc), r in zip(J, R):
+        out.setdefault((a, w, T, "只买主板" if acc == 50000 else "不买科创板"), []).append(r[0])
+    pd.to_pickle(dict(d=d[ct.G["s0"]:], out={k: np.array(v) for k, v in out.items()}), OUT / f"boards_{kind}.pkl", protocol=4)
+    print(kind, len(J), "次")
+
+
+def capready(kind):
+    global _amt, _vol, _R
+    d = setup(kind)
+    x = pd.read_pickle(OUT / f"all_{kind}.pkl")
+    _amt, _vol = x["amt"], x["vol"]
+    shut, none = _M["door"]["两条"], np.array([], int)
+    _R = {lab: [{t: (none if shut[t] else np.asarray(r, int)) for t, r in _ML[v].items()} for v in vs] for lab, vs in (("now", IR.NOW4[1:]), ("low", IR.FREE3))}
+    return d
+
+
+def caps(kind):
+    t0 = time.time()
+    d = capready(kind)
+    for w in ("现在", "三条都改"):                                                   # 机器换成这里的账户来算，不加冲击成本时要和 ideas_rules 的一分不差
+        for i in (0, 5, 22):
+            o = WAYS[w]
+            a = sim({"ML": 10}, CAP, i, {"ML": _R["low" if o.get("low") else "now"][i // 4 % 3]}, o, keep=_M["keep"][i // 4], lu=_lu if o.get("nolu") else None)[0].astype(np.float32)
+            b = _job(("机器选股", w, i))[0]
+            assert np.abs(a / b - 1).max() < 1e-6, (w, i, np.abs(a / b - 1).max())
+    print(kind, "机器选股两种程序算出来一样", f"{time.time() - t0:.0f}s", flush=True)
+    J = [(a, w, T, i) for a in CAPN for w in ("现在", "三条都改") for T in CAPS for i in range(40)]
+    with mp.get_context("fork").Pool(4) as pool:
+        R = pool.map(_capjob, J, chunksize=8)
+    y, out = len(R[0][0]) / 244, {}
+    for (a, w, T, _), r in zip(J, R):
+        out.setdefault((a, w, T), []).append(r)
+    pd.to_pickle(dict(d=d[ct.G["s0"]:], out={k: (np.array([x[0] for x in v]), float(np.mean([x[1] for x in v])) / y) for k, v in out.items()}), OUT / f"caps_{kind}.pkl", protocol=4)
     print(kind, len(J), "次", f"{time.time() - t0:.0f}s", flush=True)
 
 
@@ -416,6 +501,88 @@ def write():
             print(f"| {r['name']} | " + " | ".join(u(R[(r["name"], w)]) for w in list(WAYS)[1:]) + " |")
 
 
+def mixed(c, w, a, new):
+    """c：40 × 天的股票净值，占 w[0]；其余按 w[1:] 放在 a 的几列资产里。每年第一个交易日恢复一次比例，换手扣 0.1%。"""
+    w = np.array(w)
+    r = np.diff(np.c_[np.ones(len(c)), c], axis=1) / np.c_[np.ones(len(c)), c[:, :-1]]
+    v, o = np.tile(w, (len(c), 1)), np.empty_like(c)
+    for t in range(c.shape[1]):
+        if new[t]:
+            q = v.sum(1, keepdims=True)
+            v = w * (q - np.abs(v - w * q).sum(1, keepdims=True) * .001)
+        v = v * np.c_[1 + r[:, t], np.tile(1 + a[t], (len(c), 1))]
+        o[:, t] = v.sum(1)
+    return o
+
+
+def capshow():
+    """不同本金：汇总，写 reports/capital_rows.json（网页测试区用）。"""
+    import ideas_assets
+    R = {k: pd.read_pickle(OUT / f"caps_{k}.pkl") for k in KIND}
+    d = pd.DatetimeIndex(np.concatenate([R[k]["d"].values for k in KIND]))
+    A, new, C, N = ideas_assets.daily(d), np.r_[False, d.year[1:] != d.year[:-1]], {}, {}
+    for v in R["pre"]["out"]:
+        x = [R[k]["out"][v][0].astype(np.float64) for k in KIND]
+        x[1] = x[1] * x[0][:, -1:]
+        x[2] = x[2] * x[1][:, -1:]
+        C[v], N[v] = np.concatenate(x, axis=1), sum(w * R[k]["out"][v][1] for w, k in zip((3 / 19, 6 / 19, 10 / 19), KIND))
+    for way in ("现在", "三条都改"):
+        for T in CAPS:
+            for name, mix in HALFS.items():
+                C[(name, way, T)] = mixed(C[("股票那一半", way, T)], [.5, *mix.values()], A[list(mix)].values, new)
+            for n in (3, 5, 10):
+                C[(f"新方案 {n} 只", way, T)], N[(f"新方案 {n} 只", way, T)] = mixed(C[(f"机器 {n} 只", way, T)], [2 / 3, 1 / 6, 1 / 6], A[["标普500", "黄金"]].values, new), N[(f"机器 {n} 只", way, T)]
+    j = np.flatnonzero(d.year == 2026)
+    Q = {}
+    for v, c in C.items():
+        if v[0] in ("股票那一半", "机器 3 只", "机器 5 只", "机器 10 只"):
+            continue
+        z = [IR.seg(c, d, *h) for h in ((2008, 2026), *HALF)]
+        Q[v] = dict(all=float(med(z[0][0])), dd=float(med(z[0][1])), a1=float(med(z[1][0])), d1=float(med(z[1][1])), a2=float(med(z[2][0])), d2=float(med(z[2][1])), y=float(med(c[:, j[-1]] / c[:, j[0] - 1] - 1)),
+                    lo=float(np.quantile(z[0][0], .1)), hi=float(np.quantile(z[0][0], .9)), lo1=float(np.quantile(z[1][0], .1)), lo2=float(np.quantile(z[2][0], .1)), n=float(N.get(v, 0)), z=z)
+    show_ = [("机器选股", "三条都改"), ("新方案 3 只", "三条都改"), ("机器选股", "现在"), ("新方案 3 只", "现在")] + [(a, "现在") for a in ("独立思考", "C 横盘放量", "A 低波回调", "一半股票一半分散", "A 加简单做法", "两策略组合", "一半股票一半国债", "B 调整转阳", "三策略组合", "简单做法", "静水回踩", "压舱石")]
+    lab = lambda a, w: a + ("（三条都改）" if w == "三条都改" else "（规则不改）" if a.startswith(("机器", "新方案")) else "")  # noqa: E731
+    for t, k, g in (("2008–2026", "all", "dd"), ("2017–2026", "a2", "d2"), ("2008–2016", "a1", "d1")):
+        print(f"\n{t}：年化 / 最大回撤\n| 做法 | " + " | ".join(f"{T // 10000} 万" for T in CAPS) + " |\n" + "| --- " * (len(CAPS) + 1) + "|")
+        for a, w in show_:
+            print(f"| {lab(a, w)} | " + " | ".join(f"{Q[(a, w, T)][k]:+.1%} / {Q[(a, w, T)][g]:.0%}".replace("-", "−") for T in CAPS) + " |")
+    print("\n新方案（三条都改）拿几只：年化 / 回撤（最差一成~最好一成的年化），一年买几次")
+    for T in CAPS:
+        print(f"  {T // 10000:>2} 万  " + " ‖ ".join(f"{n} 只 {q['all']:+.1%}/{q['dd']:.0%}（{q['lo']:+.1%}~{q['hi']:+.1%}）08–16 {q['a1']:+.1%}/{q['d1']:.0%} 17–26 {q['a2']:+.1%}/{q['d2']:.0%} 买 {q['n']:.0f}" for n in (3, 5, 10) for q in [Q[(f"新方案 {n} 只", "三条都改", T)]]))
+        b = Q[("新方案 3 只", "三条都改", T)]
+        for n in (5, 10):
+            q = Q[(f"新方案 {n} 只", "三条都改", T)]
+            da, dd, lo = [float(med(x[0] - y[0])) for x, y in zip(q["z"][1:], b["z"][1:])], [float(med(x[1] - y[1])) for x, y in zip(q["z"][1:], b["z"][1:])], [q["lo1"] - b["lo1"], q["lo2"] - b["lo2"]]
+            ok = min(da) >= -.005 and (min(dd) >= .03 or min(lo) >= .01)
+            print(f"        {n} 只比 3 只：年化差 {da[0]:+.1%}、{da[1]:+.1%}；回撤差 {dd[0]:+.1%}、{dd[1]:+.1%}；最差一成的年化差 {lo[0]:+.1%}、{lo[1]:+.1%}  {'→ 够条件，可以多拿' if ok else ''}")
+    # 只买主板 / 50 万时不买科创板
+    R = {k: pd.read_pickle(OUT / f"boards_{k}.pkl")["out"] for k in KIND}
+    B = {}
+    for v in R["pre"]:
+        x = [R[k][v].astype(np.float64) for k in KIND]
+        x[1] = x[1] * x[0][:, -1:]
+        x[2] = x[2] * x[1][:, -1:]
+        c, (a, _, T, board) = np.concatenate(x, axis=1), v
+        for name, c in [(n, mixed(c, [.5, *m.values()], A[list(m)].values, new)) for n, m in HALFS.items()] if a == "股票那一半" else [(a.replace("机器 ", "新方案 "), mixed(c, [2 / 3, 1 / 6, 1 / 6], A[["标普500", "黄金"]].values, new))] if a.startswith("机器 ") else [(a, c)]:
+            z = [IR.seg(c, d, *h) for h in ((2008, 2026), *HALF)]
+            B[(name, T, board)] = dict(all=float(med(z[0][0])), dd=float(med(z[0][1])), a1=float(med(z[1][0])), d1=float(med(z[1][1])), a2=float(med(z[2][0])), d2=float(med(z[2][1])), y=float(med(c[:, j[-1]] / c[:, j[0] - 1] - 1)))
+    for t, k, g in (("2008–2026", "all", "dd"), ("2017–2026", "a2", "d2")):
+        print(f"\n只买主板（没开创业板、科创板权限），{t}：年化 / 最大回撤\n| 做法 | " + " | ".join(f"{T // 10000} 万" for T in CAPS) + " |\n" + "| --- " * (len(CAPS) + 1) + "|")
+        for a, w in [x for x in show_ if not (x[0].startswith(("机器", "新方案")) and x[1] == "现在")]:
+            q = [Q[(a, w, CAPS[0])]] + [B[(a, T, "只买主板")] for T in CAPS[1:]]
+            print(f"| {lab(a, w)} | " + " | ".join(f"{x[k]:+.1%} / {x[g]:.0%}".replace("-", "−") for x in q) + " |")
+    print("\n50 万：能买科创板 → 不买科创板（2008–2026、2017–2026 年化）")
+    for a, w in [x for x in show_ if not (x[0].startswith(("机器", "新方案")) and x[1] == "现在")]:
+        x, y = Q[(a, w, 500000)], B[(a, 500000, "不买科创板")]
+        print(f"   {lab(a, w):<16} {x['all']:+.1%} → {y['all']:+.1%}；{x['a2']:+.1%}/{x['d2']:.0%} → {y['a2']:+.1%}/{y['d2']:.0%}")
+    for q in Q.values():
+        q.pop("z")
+    pd.to_pickle(dict(Q=Q, B=B), OUT / "caps_sum.pkl")
+    f = lambda q: {k: round(q[k], 6) for k in ("all", "dd", "a1", "d1", "a2", "d2", "y")}  # noqa: E731
+    (bm.ROOT / "reports" / "capital_rows.json").write_text(json.dumps(dict(date="2027-01-02", caps=list(CAPS), rows=[dict(name=lab(a, w).replace("新方案 3 只", "新方案"), by=[f(Q[(a, w, T)]) for T in CAPS]) for a, w in show_],
+                                                                     main=[dict(name=lab(a, w).replace("新方案 3 只", "新方案"), by=[f(Q[(a, w, CAPS[0])])] + [f(B[(a, T, "只买主板")]) for T in CAPS[1:]]) for a, w in show_ if not (a.startswith(("机器", "新方案")) and w == "现在")]), ensure_ascii=False, indent=1), encoding="utf-8")
+
+
 if __name__ == "__main__":
     cmd, arg = sys.argv[1], sys.argv[2:]
-    {"abc": abc, "lists": lists, "run": run, "show": show, "write": write}[cmd](*arg)
+    {"abc": abc, "lists": lists, "run": run, "show": show, "write": write, "caps": caps, "boards": boards, "capshow": capshow}[cmd](*arg)
