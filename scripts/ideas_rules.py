@@ -700,14 +700,14 @@ def write():
     for r in Z["rows"]:
         kind = "删 / 改" if not any(k in V[r["name"]] for k in ("sl", "tp", "trail", "ask", "stagger")) else "加"
         say = f"过关：两段都更好；拿 10 只时碰巧的可能 {max(sure[r['name']], .01):.0%}" if r["name"] in sure else verdict(r)
-        rows.append({k: round(r[k], 4) for k in ("a1", "d1", "a2", "d2")} | dict(name=LABEL.get(r["name"], r["name"]), kind=kind, say=say, t=round(r["t"], 1), a10=[round(x, 4) for x in r["a10"]], d10=[round(x, 4) for x in r["d10"]]))
+        rows.append({k: round(r[k], 6) for k in ("a1", "d1", "a2", "d2")} | dict(name=LABEL.get(r["name"], r["name"]), kind=kind, say=say, t=round(r["t"], 1), a10=[round(x, 6) for x in r["a10"]], d10=[round(x, 6) for x in r["d10"]]))
     key = ["去掉成交额", "止盈 30% 马上换", "买前：没有涨停", "去掉防火门", "每 8 周看一次", "止损 15%", "止损 20%", "买前：没有跌停", "买前：20日线上", "只用线性"]
     by, q = {r["name"]: r for r in rows}, pd.read_pickle(OUT / "grid_sum.pkl")
     b, w = Z["base"], pd.read_pickle(OUT / "again_sum.pkl")
     i = w["K"].index(("1000万", "两条", 30, 4, None, .3, True))
     out = dict(date="2027-01-02", intro=f"现在的规则（拿 3 只）是 2008–2016 年 {b[0][0]:+.1%}、回撤 {b[0][1]:.0%}，2017–2026 年 {b[1][0]:+.1%}、回撤 {b[1][1]:.0%}。下面是改一条之后差多少：正数是更好（回撤差为正是跌得更浅）。试了 {len(rows)} 种，真正过关的只有 {len(sure)} 条，都还没有改进规则里。“不看成交额”是去掉“近 20 天日均成交 3000 万以上”这条要求。",
                grid=f"又把防火门、卖出名次、多久看一次、止损、买前条件排列成 {len(q['K'])} 种组合：没有一种比现在的规则可靠地更好，最好的那种碰巧的可能有 {(q['top'] >= max(q['t'].values())).mean():.0%}。再把过关的几条也放进去重排 {len(w['K'])} 种：其他都不动、只加下面那三条的，两段分别排第 {w['rk'][i, 0]:.0f} 和第 {w['rk'][i, 1]:.0f}，是两段都排进前 10% 的 {int((w['rk'] <= len(w['K']) // 10).all(1).sum())} 种之一。",
-               top=[by[LABEL.get(k, k)] for k in key], rows=rows, whole=[{k: (round(v, 4) if isinstance(v, float) else v) for k, v in r.items()} for r in pd.read_pickle(OUT / "whole_sum.pkl")["rows"]])
+               top=[by[LABEL.get(k, k)] for k in key], rows=rows, whole=[{k: (round(v, 6) if isinstance(v, float) else v) for k, v in r.items()} for r in pd.read_pickle(OUT / "whole_sum.pkl")["rows"]])
     (ideas.bm.ROOT / "reports" / "machine_rules.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     f = lambda x: f"{x * 100:+.1f}"  # noqa: E731
     for kind in ("删 / 改", "加"):

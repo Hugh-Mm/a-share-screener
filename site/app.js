@@ -14,6 +14,7 @@
   let RK = null;         // risk.json：5 万元账户 20 年连起来的风险
   let ID = null;         // ideas.json：把一半钱放到别处
   let MR = null;         // machine_rules.json：机器选股的规则逐条测试
+  let OR = null;         // other_rules.json：同样的三条改法用到其他做法上
   let S = [];            // 全部股票（对象）
   const byCode = new Map();
 
@@ -109,7 +110,7 @@
       $("#meta").textContent = "数据加载失败：" + e;
       return;
     }
-    [BT, BM, RK, ID, MR] = await Promise.all(["backtest", "backtest_main", "risk", "ideas", "machine_rules"].map((f) => fetch(`data/${f}.json`, { cache: "no-cache" }).then((x) => (x.ok ? x.json() : null)).catch(() => null)));
+    [BT, BM, RK, ID, MR, OR] = await Promise.all(["backtest", "backtest_main", "risk", "ideas", "machine_rules", "other_rules"].map((f) => fetch(`data/${f}.json`, { cache: "no-cache" }).then((x) => (x.ok ? x.json() : null)).catch(() => null)));
     S = D.rows.map((r) => Object.fromEntries(D.cols.map((c, i) => [c, r[i]])));
     (D.halt || []).concat(S).forEach((s) => byCode.set(s.code, s));       // 停牌的也要能查到名字和停牌前的价格
     ((D.new || {}).etf || []).forEach((s) => byCode.set(s.code, { ...s, etf: true, industry: "ETF" }));
@@ -666,10 +667,21 @@
     table($("#mr-w"), [{ k: "name", t: "做法", left: true }, { k: "all", t: "2008–2026 年化", f: p("all") }, { k: "dd", t: "最大回撤", f: (r) => pct(r.dd, 0) }, { k: "a1", t: "2008–2016 年化 / 回撤", f: two("a1", "d1") }, { k: "a2", t: "2017–2026 年化 / 回撤", f: two("a2", "d2") },
       { k: "y", t: "2026 年", f: p("y") }, { k: "lose3", t: "拿 3 年亏钱", f: (r) => pct(r.lose3, 0, false) }], MR.whole || []);
   }
+  /** 同样的三条改法用到其他做法上 */
+  function drawOtherRules() {
+    $("#or-box").hidden = !OR;
+    if (!OR) return;
+    const two = (k, a, d) => (r) => `${pct(r[k][a], 1)} / ${pct(r[k][d], 0)}`, key = (k, a) => `${k}.${a}`;
+    const b = Object.values(OR.bench)[0], rows = OR.rows.map((r) => ({ ...r, ...Object.fromEntries(["now", "new"].flatMap((k) => ["all", "a1", "a2", "y"].map((a) => [key(k, a), r[k][a]]))) }));
+    $("#or-hint").textContent = `每格是年化 / 最大回撤，5 万元，按三条都改以后的年化从高到低排。机器选股是 10 只、全部买股票；新方案是上面那种，机器 3 只占三分之二，标普500 和黄金各六分之一。同期全市场每只都买一点：2008–2026 年 ${pct(b[0], 1)}，2017–2026 年 ${pct(b[2], 1)}。`;
+    table($("#or"), [{ k: "name", t: "做法", left: true }, { k: key("now", "all"), t: "2008–2026 现在", f: two("now", "all", "dd") }, { k: key("new", "all"), t: "三条都改", f: two("new", "all", "dd") }, { k: key("now", "a2"), t: "2017–2026 现在", f: two("now", "a2", "d2") },
+      { k: key("new", "a2"), t: "三条都改", f: two("new", "a2", "d2") }, { k: key("new", "y"), t: "2026 年（改后）", f: (r) => pct(r.new.y, 1) }, { k: "say", t: "三条有没有用", left: true }], rows);
+  }
   function renderStrats() {
     drawMix();
     drawMachine();
     drawRules();
+    drawOtherRules();
     drawTests();
     const st = D.strategies || {}, A = D.abc || {};
     const ks = Object.keys(st);
