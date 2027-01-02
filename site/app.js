@@ -13,6 +13,7 @@
   let BM = null;         // backtest_main.json：三个主策略和组合
   let RK = null;         // risk.json：5 万元账户 20 年连起来的风险
   let ID = null;         // ideas.json：把一半钱放到别处
+  let MR = null;         // machine_rules.json：机器选股的规则逐条测试
   let S = [];            // 全部股票（对象）
   const byCode = new Map();
 
@@ -108,7 +109,7 @@
       $("#meta").textContent = "数据加载失败：" + e;
       return;
     }
-    [BT, BM, RK, ID] = await Promise.all(["backtest", "backtest_main", "risk", "ideas"].map((f) => fetch(`data/${f}.json`, { cache: "no-cache" }).then((x) => (x.ok ? x.json() : null)).catch(() => null)));
+    [BT, BM, RK, ID, MR] = await Promise.all(["backtest", "backtest_main", "risk", "ideas", "machine_rules"].map((f) => fetch(`data/${f}.json`, { cache: "no-cache" }).then((x) => (x.ok ? x.json() : null)).catch(() => null)));
     S = D.rows.map((r) => Object.fromEntries(D.cols.map((c, i) => [c, r[i]])));
     (D.halt || []).concat(S).forEach((s) => byCode.set(s.code, s));       // 停牌的也要能查到名字和停牌前的价格
     ((D.new || {}).etf || []).forEach((s) => byCode.set(s.code, { ...s, etf: true, industry: "ETF" }));
@@ -651,9 +652,21 @@
     $("#tests-box").hidden = !X;
     if (X) table($("#tests"), [{ k: "name", t: "做法", left: true }, { k: "a", t: "2007–2010" }, { k: "b", t: "2011–2016" }, { k: "c", t: "2017 至今" }, { k: "say", t: "结论", left: true }], X);
   }
+  /** 机器选股的规则：删一条、加一条有没有更好 */
+  function drawRules() {
+    $("#mr-box").hidden = !MR;
+    if (!MR) return;
+    $("#mr-hint").textContent = MR.intro;
+    const p = (k) => (r) => pct(r[k], 1), cols = [{ k: "name", t: "改法", left: true }, { k: "a1", t: "2008–2016 年化差", f: p("a1") }, { k: "d1", t: "回撤差", f: p("d1") }, { k: "a2", t: "2017–2026 年化差", f: p("a2") }, { k: "d2", t: "回撤差", f: p("d2") }, { k: "say", t: "结论", left: true }];
+    table($("#mr"), cols, MR.top);
+    table($("#mr2"), cols, MR.rows);
+    $("#mr-sum").textContent = `全部 ${MR.rows.length} 种单项`;
+    $("#mr-grid").textContent = MR.grid;
+  }
   function renderStrats() {
     drawMix();
     drawMachine();
+    drawRules();
     drawTests();
     const st = D.strategies || {}, A = D.abc || {};
     const ks = Object.keys(st);

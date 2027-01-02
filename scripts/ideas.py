@@ -47,15 +47,15 @@ def _rank(k):
     return np.nan_to_num(pd.DataFrame(v).rank(axis=1, pct=True).values - .5).astype(np.float16)
 
 
-def panel(kind):
-    t0 = time.time()
+def base(kind):
+    """读一段数据，把算指标要用的宽表放进 X。返回 panel 后半段要用的东西。"""
     oos_test.patch(kind)
     K = pd.read_pickle(bm.BASE / "best.pkl")
     Z = pd.read_pickle(bm.BASE / "short_cache.pkl")
     T = pd.read_pickle(DIR / kind / "tiers.pkl")
     D, codes, d = K["D"], list(K["codes"]), K["D"]["dates"]
     assert list(Z["codes"]) == codes
-    s0, n, m = D["start_i"], len(d), len(codes)
+    n = len(d)
     f = lambda x: pd.DataFrame(np.asarray(x, dtype=np.float32), index=d, columns=codes)  # noqa: E731
     fac = store.read_meta("factors").set_index("code")["factor"].reindex(codes).values
     has = np.isfinite(np.asarray(Z["r"], dtype=np.float32))
@@ -85,6 +85,13 @@ def panel(kind):
     X["revg"] = aw(fin, "revg")
     wk = [i for i in range(60, n - 1) if D["is_last"][i]]
     X["wk"] = wk
+    return K, D, codes, d, qfq, has, c, F
+
+
+def panel(kind):
+    t0 = time.time()
+    K, D, codes, d, qfq, has, c, F = base(kind)
+    s0, n, wk = D["start_i"], len(d), X["wk"]
     print(kind, f"基础 {time.time() - t0:.0f}s", flush=True)
     with mp.get_context("fork").Pool(4) as pool:
         R = pool.map(_rank, list(FEAT), chunksize=1)
