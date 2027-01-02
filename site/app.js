@@ -662,6 +662,9 @@
     table($("#mr2"), cols, MR.rows);
     $("#mr-sum").textContent = `全部 ${MR.rows.length} 种单项`;
     $("#mr-grid").textContent = MR.grid;
+    const two = (a, d) => (r) => `${pct(r[a], 1)} / ${pct(r[d], 0)}`;
+    table($("#mr-w"), [{ k: "name", t: "做法", left: true }, { k: "all", t: "2008–2026 年化", f: p("all") }, { k: "dd", t: "最大回撤", f: (r) => pct(r.dd, 0) }, { k: "a1", t: "2008–2016 年化 / 回撤", f: two("a1", "d1") }, { k: "a2", t: "2017–2026 年化 / 回撤", f: two("a2", "d2") },
+      { k: "y", t: "2026 年", f: p("y") }, { k: "lose3", t: "拿 3 年亏钱", f: (r) => pct(r.lose3, 0, false) }], MR.whole || []);
   }
   function renderStrats() {
     drawMix();

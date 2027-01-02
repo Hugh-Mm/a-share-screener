@@ -5,7 +5,13 @@
     python scripts/ideas_rules.py seeds                  # 什么都不改、只换随机种子再训练两次：看训练本身的随机有多大
     python scripts/ideas_rules.py single full|old|pre a|b   # 59 种单项，每种 40 次。a = 买卖规则，b = 要重新训练的
     python scripts/ideas_rules.py grid full|old|pre      # 1536 种组合，每种 12 次（买前条件用 pick 选出的 3 条）
-    python scripts/ideas_rules.py show                   # 汇总单项；show2 汇总组合
+    python scripts/ideas_rules.py seeds_amt              # 去掉成交额门槛的名单，也换随机种子再训练两次
+    python scripts/ideas_rules.py amount full|old|pre    # 补充：去掉成交额门槛是不是真的（换种子、不同门槛、成交更贵、和止盈搭配）
+    python scripts/ideas_rules.py again full|old|pre     # 补充：把过关的几条也放进去，重排 576 种组合
+    python scripts/ideas_rules.py three full|old|pre     # 参照：三策略组合，同一口径
+    python scripts/ideas_rules.py whole                  # 整个组合（机器 2/3 + 标普、黄金）改前改后
+    python scripts/ideas_rules.py write                  # 网页测试区的 json 和报告里的表
+    python scripts/ideas_rules.py show                   # 汇总单项；show2 汇总组合；show3、show4 止盈的复核；show5 成交额门槛的复核；show6 重排的 576 种
 口径和 ideas.py 一样，只是拿 3 只、股票部分 3.33 万。
 """
 from __future__ import annotations
@@ -32,6 +38,7 @@ GROUP = {"涨跌走势": [k for k in FEATS if k.startswith(("涨幅", "离均线
          "换手成交": [k for k in FEATS if k.startswith(("换手", "量价", "冲击"))], "涨跌停次数": ["涨停次数20", "跌停次数20"], "规模股价": ["流通市值", "总市值", "股价"],
          "估值": ["净资产比市值", "盈利比市值", "营收比市值", "净资产回报"], "业绩改善": ["扣非改善", "扣非改善加速", "营收增速"]}
 POOL = ("ST", "成交额", "流通市值", "连续亏损", "解禁")
+FLOOR = (300, 500, 1000, 2000, 3000, 5000)
 ASK = ("股价≥3", "股价≥5", "没有跌停", "没有涨停", "四季盈利", "业绩改善", "5日线上", "20日线上", "没大跌", "市值≥30亿", "市值≥50亿", "低换手", "低波动", "行业只买1只", "行业强", "连续两周")
 
 
@@ -78,7 +85,7 @@ def prep(kind):
            "低换手": half(col("换手20"), True), "低波动": half(col("波动20"), True), "行业强": strong}
     OUT.mkdir(exist_ok=True)
     pd.to_pickle(dict(d=d, codes=codes, wk=wk, ti=ti.astype(np.int32), ji=ji.astype(np.int32), raw=raw, fut=fut[ti, ji].astype(np.float32), ref=ref[ti, ji], ok={k: v[ti, ji] for k, v in ok.items()},
-                      st=(st if isinstance(st, np.ndarray) else np.asarray(st)).astype(bool), ask={k: np.asarray(v).astype(bool) for k, v in ask.items()}, ind=ind), OUT / f"prep_{kind}.pkl", protocol=4)
+                      st=(st if isinstance(st, np.ndarray) else np.asarray(st)).astype(bool), ask={k: np.asarray(v).astype(bool) for k, v in ask.items()}, ind=ind, amt=amt20[wk].astype(np.float32)), OUT / f"prep_{kind}.pkl", protocol=4)
     print(kind, raw.shape, {k: f"{v[ref].mean():.0%}" for k, v in ask.items()}, f"{time.time() - t0:.0f}s", flush=True)
 
 
@@ -152,13 +159,19 @@ def seeds():
     pd.to_pickle({f"重训{i}": learn(P, {k: P[k]["ref"] for k in KIND}, FEATS, seed=i)["两个"] for i in (2, 3)}, OUT / "lists_seed.pkl", protocol=4)
 
 
+def seeds_amt():
+    P = {k: pd.read_pickle(OUT / f"prep_{k}.pkl") for k in KIND}
+    use = {k: P[k]["ref"] | np.logical_and.reduce([v for n, v in P[k]["ok"].items() if n != "成交额"]) for k in KIND}
+    pd.to_pickle({f"去掉成交额·重训{i}": learn(P, use, FEATS, seed=i)["两个"] for i in (2, 3)}, OUT / "lists_amt_seed.pkl", protocol=4)
+
+
 # ---------------------------------------------------------------- 账户
 
 def account(o, run, L, M, cap=CAP):
     """一个机器选股账户。规则和 ideas.sim 里机器那份一样，多出的选项都在 o 里。run：第几次运气（起始周、拿掉哪三成股票）。"""
     G = ct.G
     O, C, H, F, lim, s0, star, gem, W = (G[k] for k in ("O", "C", "H", "F", "lim", "s0", "star", "gem", "wk"))
-    SL, ST, CM, MF = ct.SL, ct.ST, ct.CM, ct.MF
+    SL, ST, CM, MF = o.get("slip", ct.SL), ct.ST, ct.CM, ct.MF
     n, slots, buf, every = len(O), o.get("slots", SLOTS), o.get("buf", 30), o.get("every", 4)
     sl, tp, tr, again, door, ask, one_ind = o.get("sl"), o.get("tp"), o.get("trail"), o.get("again"), o.get("door", "两条"), [M["ask"][k] for k in o.get("ask", ()) if k in M["ask"]], "行业只买1只" in o.get("ask", ())
     twice, bar, weak, pos_w, stl = "连续两周" in o.get("ask", ()), M["door"][door if door != "不买新的" else "不看"], M["weak"] if door == "不买新的" else None, M["row"], M["st"] if o.get("st") else None
@@ -275,6 +288,7 @@ def ready(kind, ask=True):
     G, d = ct.G, ct.G["dates"]
     P = pd.read_pickle(OUT / f"prep_{kind}.pkl")
     assert (pd.DatetimeIndex(P["d"]) == d).all()
+    P["ask"] |= {f"额≥{x}万": P["amt"] >= x * 1e4 for x in FLOOR}
     P["ask"]["行业强"] |= (P["ind"] < 0)[None]                                        # 没有分类的多为后来退市的，不能因此排除，否则等于提前知道它们会退市
     from screener import strategy
     import risk
@@ -302,7 +316,7 @@ def singles():
 
 def _job(x):
     o, i = x
-    c, nb = account(o, i, _L[o.get("list", "现在")], _M)
+    c, nb = account(o, i, _L[o["lists"][i // 4 % len(o["lists"])] if "lists" in o else o.get("list", "现在")], _M)
     return c.astype(np.float32), nb
 
 
@@ -311,8 +325,8 @@ def go(kind, V, runs, name, procs=4):
     t0 = time.time()
     _M, d = ready(kind)
     _L = {"现在": {t: np.asarray(v, int) for t, v in pd.read_pickle(DIR / kind / "ml_list.pkl").items()}}          # 正式的名单；重新训练的另外起名
-    for f in ("lists.pkl", "lists_seed.pkl"):
-        if (OUT / f).exists() and any("list" in o for o in V.values()):
+    for f in ("lists.pkl", "lists_seed.pkl", "lists_amt_seed.pkl"):
+        if (OUT / f).exists() and any("list" in o or "lists" in o for o in V.values()):
             _L |= {("重训1" if k == "现在" else k): v[kind] for k, v in pd.read_pickle(OUT / f).items()}
     if name == "single_a":                                                            # 不拿掉股票、什么都不改、拿 10 只，要和 ideas.sim 一分不差
         ct.G["ML"] = {t: (v if not _M["door"]["两条"][t] else v[:0]) for t, v in _L["现在"].items()}
@@ -368,6 +382,31 @@ def final_sets():
     for e in (1, 2, 3, 4, 5, 6):
         V[f"每{e}周+止盈30%马上换"] = dict(tp=.3, again=True, every=e)
         V[f"每{e}周"] = dict(every=e)
+    return V
+
+
+NOW4, FREE3 = ("现在", "重训1", "重训2", "重训3"), ("去掉成交额", "去掉成交额·重训2", "去掉成交额·重训3")
+PLUS = {"": {}, "+止盈": dict(tp=.3, again=True), "+没有涨停": dict(ask=("没有涨停",)), "+两条": dict(tp=.3, again=True, ask=("没有涨停",))}
+
+
+def amount_sets():
+    """补充（看过单项结果以后才加的）：去掉成交额门槛是不是真的。两边都用几次不同随机种子的训练；成交更贵时还在不在；门槛从 300 万到 5000 万；和止盈、没有涨停搭配。"""
+    V = {}
+    for v in NOW4 + FREE3:
+        V |= {v + a: dict(list=v) | o for a, o in PLUS.items()} | {f"{v}｜滑点{x:.1%}": dict(list=v, slip=x) for x in (.002, .003, .005)}
+    low = lambda o: o | dict(ask=("额≥1000万", *o.get("ask", ())))  # noqa: E731
+    V |= {f"{v}｜额≥1000万{a}": dict(list=v) | low(o) for v in FREE3 for a, o in PLUS.items()}
+    V |= {f"{v}｜额≥1000万+两条｜滑点{x:.1%}": dict(list=v, slip=x) | low(PLUS["+两条"]) for v in FREE3 for x in (.002, .003)}
+    return V | {f"{v}｜额≥{x}万": dict(list=v, ask=(f"额≥{x}万",)) for v in FREE3 for x in FLOOR}
+
+
+def again_sets():
+    """补充：把单项里过关的几条（降低成交额门槛、止盈 30% 马上换、没有涨停）也放进排列组合，重排一次。名单每次运气轮流用不同随机种子的训练。"""
+    V = {}
+    for pool, door, buf, every, sl, tp, lu in itertools.product(("3000万", "1000万", "不设"), ("两条", "不看"), (10, 20, 30, 50), (2, 4, 8), (None, .2), (None, .3), (False, True)):
+        ask = (("额≥1000万",) if pool == "1000万" else ()) + (("没有涨停",) if lu else ())
+        V[(pool, door, buf, every, sl, tp, lu)] = dict(lists=NOW4[1:] if pool == "3000万" else FREE3, door=door, buf=buf, every=every, sl=sl, tp=tp, again=bool(tp), ask=ask)
+    assert len(V) == 576
     return V
 
 
@@ -532,36 +571,143 @@ def show4():
             print("  ", v, line(v))
 
 
+def show5():
+    """成交额门槛的复核：去掉门槛的 3 次训练平均，和现在规则的 4 次训练平均，同一批运气两两相减。"""
+    med, out = np.median, {}
+    for n, fam in ((3, ("single_a", "single_b", "extra", "final")), (10, ("single10_a", "single10_b", "extra10", "final10"))):
+        d, C, _ = load(*fam)
+        Z = {"对照": np.zeros(len(monthly(C["现在"], d)[0]))} | {v: monthly(c, d)[0] - monthly(C["现在"][:len(c)], d)[0] for v, c in C.items() if v != "现在"}
+        d, C, N = load("amount" if n == 3 else "amount10")
+        S = {v: [seg(c, d, *h) for h in HALF] for v, c in C.items()}
+        M = {v: monthly(c, d)[0] for v, c in C.items()}
+        ym = monthly(C["现在"], d)[1]
+        avg = lambda vs: [tuple(np.mean([S[v][h][q] for v in vs], axis=0) for q in (0, 1)) for h in (0, 1)]  # noqa: E731
+        mon = lambda vs: np.mean([M[v] for v in vs], axis=0)  # noqa: E731
+        rows = {}
+        for lab, vs, ref in [(f"现在的规则{a}", [v + a for v in NOW4], "") for a in PLUS] + [(f"去掉门槛{a}", [v + a for v in FREE3], "") for a in PLUS] \
+                + [(f"去掉门槛，滑点 {x}", [f"{v}｜滑点{x}" for v in FREE3], r) for x in ("0.2%", "0.3%", "0.5%") for r in (f"｜滑点{x}", "")] + [(f"门槛 {x} 万", [f"{v}｜额≥{x}万" for v in FREE3], "") for x in FLOOR] + [(f"门槛 1000 万{a}", [f"{v}｜额≥1000万{a}" for v in FREE3], "") for a in list(PLUS)[1:]] \
+                + [(f"门槛 1000 万+两条，滑点 {x}", [f"{v}｜额≥1000万+两条｜滑点{x}" for v in FREE3], r) for x in ("0.2%", "0.3%") for r in (f"｜滑点{x}", "")] + [("单看训练 " + v, [v], "") for v in FREE3]:
+            b = [v + ref for v in NOW4]
+            A, B, z = avg(vs), avg(b), mon(vs) - mon(b)
+            t = lambda q: q.mean() / max(q.std(), 1e-9) * len(q) ** .5  # noqa: E731
+            yd = pd.Series(z).groupby(ym.year).sum()
+            rows[lab + ("（对照也按同样滑点）" if ref else "")] = dict(q=[(med(x[0]), med(x[1])) for x in A], dif=[(med(x[0] - y[0]), med(x[1] - y[1])) for x, y in zip(A, B)], t=t(z), t3=[t(z[(ym.year >= a) & (ym.year <= c)]) for a, c in ((2008, 2010), (2011, 2016), (2017, 2026))],
+                                                                         yrs=int((yd > 0).sum()), drop=min(t(z[ym.year != y]) for y in range(2008, 2027)), n=np.mean([N[v] for v in vs]), win=[(x[0] > y[0]).mean() for x, y in zip(A, B)], z=z)
+        _, top = luck(Z | {k: r["z"] for k, r in rows.items()}, "对照", n=1500)
+        print(f"\n拿 {n} 只：连这次一共比过 {len(Z) + len(rows) - 1} 种，都没用时最好的那种 t 值中位 {med(top):.1f}，95% 不超过 {np.quantile(top, .95):.1f}")
+        for k, r in rows.items():
+            r["p"] = float((top >= r["t"]).mean())
+            print(f"   {k:<30}" + "  ".join(f"{a:+.1%}/{b:.0%}（{x:+.1%}/{y:+.0%}）" for (a, b), (x, y) in zip(r["q"], r["dif"])) + f" t {r['t']:+.1f}（碰巧 {r['p']:.0%}）三段 t " + "、".join(f"{x:+.1f}" for x in r["t3"]) + f"；19 年里 {r['yrs']} 年更好，去掉最好一年 t {r['drop']:.1f}；40 次里更好的 {r['win'][0]:.0%}、{r['win'][1]:.0%}；一年买 {r['n']:.0f}")
+        out[n] = rows
+    pd.to_pickle(out, OUT / "amount_sum.pkl")
+
+
 def verdict(r):
     a, c = (r["a1"], r["a2"]), (r["d1"], r["d2"])
     if r["good10"]:
         return "两段都不变差，拿 10 只也一样"
     if max(map(abs, a)) < .01 and max(map(abs, c)) < .03:
-        return "没什么差别"
+        return "没有差别"
     if max(a) < .005 and min(a) < -.01:
-        return "更差"
+        return "更差" if r["t"] <= -1 or max(r["a10"]) < -.005 else "没有可靠的差别"
     if max(a) >= .01 and min(a) < -.005:
         return "一段好，一段差"
     if min(c) < -.03:
         return "回撤更深"
-    return "没有可靠的提升"
+    return "没有可靠的差别"
+
+
+def show6():
+    """把过关的几条也放进去重排的 576 种。"""
+    d, C, N = load("again")
+    K = list(C)
+    Q = np.array([[np.median(z) for h in HALF for z in seg(C[v], d, *h)] for v in K])
+    M = {v: monthly(C[v], d)[0] for v in K}
+    base, best = ("3000万", "两条", 30, 4, None, None, False), ("1000万", "两条", 30, 4, None, .3, True)
+    nm = lambda v: f"门槛{v[0]}/防火门{v[1]}/前{v[2]}/每{v[3]}周/" + ("不止损" if not v[4] else f"止损{v[4]:.0%}") + ("/止盈30%马上换" if v[5] else "") + ("/没有涨停" if v[6] else "")  # noqa: E731
+    rk = np.stack([pd.Series(Q[:, c]).rank(ascending=False).values for c in (0, 2)], 1)
+    t, top = luck(M, base, n=1500)
+    f = lambda i: f"{Q[i, 0]:+.1%}/{Q[i, 1]:.0%}（第 {rk[i, 0]:.0f}） → {Q[i, 2]:+.1%}/{Q[i, 3]:.0%}（第 {rk[i, 1]:.0f}），一年买 {N[K[i]]:.0f} 次" + (f"，t {t[K[i]]:.1f}" if K[i] in t else "")  # noqa: E731
+    print(f"{len(K)} 种；现在的规则 {f(K.index(base))}\n只加过关的三条 {f(K.index(best))}\n名次相关 年化 {pd.Series(rk[:, 0]).corr(pd.Series(rk[:, 1])):+.2f}")
+    for lab, a in (("用 2008–2016 年挑", 0), ("用 2017–2026 年挑", 2)):
+        print(f"{lab}：", nm(K[int(Q[:, a].argmax())]), f(int(Q[:, a].argmax())))
+    for a, lab in enumerate(("成交额门槛", "防火门", "卖出名次", "多久看一次", "止损", "止盈", "没有涨停")):
+        g = pd.DataFrame(Q, columns=list("abcd")).groupby([str(v[a]) for v in K]).mean()
+        print(lab, {k: f"{r.a:+.1%}/{r.b:.0%} → {r.c:+.1%}/{r.d:.0%}" for k, r in g.iterrows()})
+    k10 = len(K) // 10
+    both = [i for i in range(len(K)) if (rk[i] <= k10).all()]
+    print(f"两段都进前 10% 的 {len(both)} 种，其中", {lab: {k: n for k, n in pd.Series([str(K[i][a]) for i in both]).value_counts().items()} for a, lab in enumerate(("门槛", "防火门", "名次", "周", "止损", "止盈", "没有涨停"))})
+    for i in sorted(both, key=lambda i: rk[i].sum())[:10]:
+        print("  ", nm(K[i]), f(i))
+    b = max(t, key=t.get)
+    print(f"t 最高的 {nm(b)} {t[b]:.1f}；只加三条 t {t[best]:.1f}，碰巧 {(top >= t[best]).mean():.0%}；都没用时最好的中位 {np.median(top):.1f}，95% 不超过 {np.quantile(top, .95):.1f}")
+    pd.to_pickle(dict(K=K, Q=Q, rk=rk, t=t, top=top, N=N), OUT / "again_sum.pkl")
+
+
+def three(kind):
+    """同一口径的参照："今天"页现在跟的三策略组合，5 万元全买股票，24 种先后顺序。"""
+    ideas.ready(kind)
+    G = ct.G
+    pd.to_pickle(np.array([ideas.sim({"JS": 3, "DL": 3, "AN": 2}, 50000, i, buf=30)[0] / 50000 for i in range(24)]), OUT / f"three_{kind}.pkl")
+    print(kind, "三策略", len(G["dates"]) - G["s0"], "天")
+
+
+def whole():
+    """整个组合：总本金 5 万，机器 3 只占 2/3，标普500、黄金各 1/6，每年第一个交易日恢复比例（换手扣 0.1%）。现在的规则是 4 次训练、改完是 3 次训练，各 40 次运气。"""
+    import ideas_assets
+    d, C, _ = load("amount")
+    A, new, w = ideas_assets.daily(d)[["标普500", "黄金"]].values, np.r_[False, d.year[1:] != d.year[:-1]], np.array([2 / 3, 1 / 6, 1 / 6])
+
+    def blend(C):
+        r = np.diff(np.c_[np.ones(len(C)), C], axis=1) / np.c_[np.ones(len(C)), C[:, :-1]]
+        v, o = np.tile(w, (len(C), 1)), np.empty_like(C)
+        for t in range(C.shape[1]):
+            if new[t]:
+                s = v.sum(1, keepdims=True)
+                v = w * (s - np.abs(v - w * s).sum(1, keepdims=True) * .001)
+            v = v * np.c_[1 + r[:, t], np.full(len(C), 1 + A[t, 0]), np.full(len(C), 1 + A[t, 1])]
+            o[:, t] = v.sum(1)
+        return o
+    T = [pd.read_pickle(OUT / f"three_{k}.pkl") for k in KIND]
+    T[1] = T[1] * T[0][:, -1:]
+    T[2] = T[2] * T[1][:, -1:]
+    R = {"现在的规则": [v for v in NOW4], "只改后两条": [v + "+两条" for v in NOW4], "只改第一条": [v + "｜额≥1000万" for v in FREE3], "三条都改": [v + "｜额≥1000万+两条" for v in FREE3],
+         "成交贵一倍": [v + "｜额≥1000万+两条｜滑点0.2%" for v in FREE3], "成交贵两倍": [v + "｜额≥1000万+两条｜滑点0.3%" for v in FREE3]}
+    R = {k: np.concatenate([blend(C[v]) for v in vs]) for k, vs in R.items()} | {"三策略组合": np.concatenate(T, axis=1)}
+    med, rows, Y = np.median, [], {}
+    for k, X in R.items():
+        z = [seg(X, d, *h) for h in ((2008, 2026), *HALF)]
+        e = pd.DataFrame(X.T, index=d).resample("ME").last()
+        Y[k] = [float(med(X[:, np.flatnonzero(d.year == y)[-1]] / (X[:, np.flatnonzero(d.year == y)[0] - 1] if y > 2008 else 1.0) - 1)) for y in range(2008, 2027)]
+        rows.append(dict(name=k, all=float(med(z[0][0])), dd=float(med(z[0][1])), a1=float(med(z[1][0])), d1=float(med(z[1][1])), a2=float(med(z[2][0])), d2=float(med(z[2][1])), y=Y[k][-1], lo=float(np.quantile(z[0][0], .1)), hi=float(np.quantile(z[0][0], .9)),
+                         lose3=float(((e.shift(-36) / e - 1).dropna() < 0).mean().median()), ten=float(5 * med((1 + z[2][0]) ** 10))))
+        r = rows[-1]
+        print(f"| {k} | {r['all']:+.1%}（{r['lo']:+.0%}~{r['hi']:+.0%}） | {r['dd']:.0%} | {r['a1']:+.1%} / {r['d1']:.0%} | {r['a2']:+.1%} / {r['d2']:.0%} | {r['y']:+.1%} | {r['lose3']:.0%} | {r['ten']:.1f} 万 |")
+    Y = pd.DataFrame(Y, index=range(2008, 2027))
+    print((Y * 100).round(1).to_string(), "\n三条都改比现在好的年数", int((Y["三条都改"] > Y["现在的规则"]).sum()), "/ 19")
+    pd.to_pickle(dict(rows=rows, year=Y), OUT / "whole_sum.pkl")
+
+
+LABEL = {"去掉ST": "允许买 ST", "去掉成交额": "不看成交额", "去掉流通市值": "不看流通市值", "去掉连续亏损": "允许连亏 4 季", "去掉解禁": "允许快解禁的", "只用线性": "只用线性模型", "只用树": "只用树模型", "3年训练一次": "3 年才重新训练一次"} \
+    | {"去掉" + g: f"打分时不看{g}" for g in GROUP}
 
 
 def write():
     """结果写成 reports/machine_rules.json（网页测试区用），并打印报告里的表。"""
-    Z, g = pd.read_pickle(OUT / "single_sum.pkl"), pd.read_pickle(OUT / "final_sum.pkl")
-    tp = g[10]["止盈30%马上换"]
+    Z, g, h = pd.read_pickle(OUT / "single_sum.pkl"), pd.read_pickle(OUT / "final_sum.pkl"), pd.read_pickle(OUT / "amount_sum.pkl")
+    sure = {"止盈 30% 马上换": g[10]["止盈30%马上换"]["p"], "去掉成交额": h[10]["去掉门槛"]["p"]}
     V, rows = singles(), []
     for r in Z["rows"]:
         kind = "删 / 改" if not any(k in V[r["name"]] for k in ("sl", "tp", "trail", "ask", "stagger")) else "加"
-        say = f"过关：两段都更好，拿 10 只时碰巧的可能只有 {tp['p']:.0%}" if r["name"] == "止盈 30% 马上换" else verdict(r)
-        rows.append({k: round(r[k], 4) for k in ("a1", "d1", "a2", "d2")} | dict(name=r["name"], kind=kind, say=say, t=round(r["t"], 1), a10=[round(x, 4) for x in r["a10"]], d10=[round(x, 4) for x in r["d10"]]))
-    key = ["止盈 30% 马上换", "买前：没有涨停", "去掉防火门", "每 8 周看一次", "止损 15%", "止损 20%", "买前：没有跌停", "买前：20日线上", "买前：市值≥50亿"]
+        say = f"过关：两段都更好；拿 10 只时碰巧的可能 {max(sure[r['name']], .01):.0%}" if r["name"] in sure else verdict(r)
+        rows.append({k: round(r[k], 4) for k in ("a1", "d1", "a2", "d2")} | dict(name=LABEL.get(r["name"], r["name"]), kind=kind, say=say, t=round(r["t"], 1), a10=[round(x, 4) for x in r["a10"]], d10=[round(x, 4) for x in r["d10"]]))
+    key = ["去掉成交额", "止盈 30% 马上换", "买前：没有涨停", "去掉防火门", "每 8 周看一次", "止损 15%", "止损 20%", "买前：没有跌停", "买前：20日线上", "只用线性"]
     by, q = {r["name"]: r for r in rows}, pd.read_pickle(OUT / "grid_sum.pkl")
-    b = Z["base"]
-    out = dict(date="2027-01-02", intro=f"现在的规则（拿 3 只）是 2008–2016 年 {b[0][0]:+.1%}、回撤 {b[0][1]:.0%}，2017–2026 年 {b[1][0]:+.1%}、回撤 {b[1][1]:.0%}。下面是改一条之后差多少：正数是更好（回撤差为正是跌得更浅）。试了 {len(rows)} 种，真正过关的只有一条。",
-               grid=f"又把防火门、卖出名次、多久看一次、止损、买前条件排列成 {len(q['K'])} 种组合：没有一种比现在的规则可靠地更好，最好的那种碰巧的可能有 {(q['top'] >= max(q['t'].values())).mean():.0%}。",
-               top=[by[k] for k in key if k in by], rows=rows)
+    b, w = Z["base"], pd.read_pickle(OUT / "again_sum.pkl")
+    i = w["K"].index(("1000万", "两条", 30, 4, None, .3, True))
+    out = dict(date="2027-01-02", intro=f"现在的规则（拿 3 只）是 2008–2016 年 {b[0][0]:+.1%}、回撤 {b[0][1]:.0%}，2017–2026 年 {b[1][0]:+.1%}、回撤 {b[1][1]:.0%}。下面是改一条之后差多少：正数是更好（回撤差为正是跌得更浅）。试了 {len(rows)} 种，真正过关的只有 {len(sure)} 条，都还没有改进规则里。“不看成交额”是去掉“近 20 天日均成交 3000 万以上”这条要求。",
+               grid=f"又把防火门、卖出名次、多久看一次、止损、买前条件排列成 {len(q['K'])} 种组合：没有一种比现在的规则可靠地更好，最好的那种碰巧的可能有 {(q['top'] >= max(q['t'].values())).mean():.0%}。再把过关的几条也放进去重排 {len(w['K'])} 种：其他都不动、只加下面那三条的，两段分别排第 {w['rk'][i, 0]:.0f} 和第 {w['rk'][i, 1]:.0f}，是两段都排进前 10% 的 {int((w['rk'] <= len(w['K']) // 10).all(1).sum())} 种之一。",
+               top=[by[LABEL.get(k, k)] for k in key], rows=rows, whole=[{k: (round(v, 4) if isinstance(v, float) else v) for k, v in r.items()} for r in pd.read_pickle(OUT / "whole_sum.pkl")["rows"]])
     (ideas.bm.ROOT / "reports" / "machine_rules.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     f = lambda x: f"{x * 100:+.1f}"  # noqa: E731
     for kind in ("删 / 改", "加"):
@@ -592,6 +738,13 @@ if __name__ == "__main__":
     elif cmd == "final":
         go(arg[0], final_sets(), 40, "final")
         go(arg[0], {k: v | dict(slots=10) for k, v in final_sets().items()}, 40, "final10")
+    elif cmd == "seeds_amt":
+        seeds_amt()
+    elif cmd == "amount":
+        go(arg[0], amount_sets(), 40, "amount")
+        go(arg[0], {k: v | dict(slots=10) for k, v in amount_sets().items()}, 40, "amount10")
+    elif cmd == "again":
+        go(arg[0], again_sets(), 12, "again")
     elif cmd == "show":
         show()
     elif cmd == "show2":
@@ -600,5 +753,13 @@ if __name__ == "__main__":
         show3()
     elif cmd == "show4":
         show4()
+    elif cmd == "show5":
+        show5()
+    elif cmd == "show6":
+        show6()
+    elif cmd == "three":
+        three(arg[0])
+    elif cmd == "whole":
+        whole()
     elif cmd == "write":
         write()
